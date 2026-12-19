@@ -86,8 +86,8 @@ func TestSessionRejectsUnknownCommit(t *testing.T) {
 	}
 }
 
-// scanRunner completes one scan with a single finding, mirroring the issue
-// #2349 follow-up where a named example file should be scanned.
+// scanRunner completes one scan with a single finding, mirroring a follow-up
+// turn that asks a named example file to be checked.
 type scanRunner struct{}
 
 func (scanRunner) Run(context.Context, orchestrator.Request) (<-chan orchestrator.Event, <-chan orchestrator.Outcome) {
