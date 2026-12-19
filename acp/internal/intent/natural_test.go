@@ -412,6 +412,50 @@ func TestNaturalRefValidation(t *testing.T) {
 	requireIntent(t, r)
 }
 
+// TestNaturalScanBadExtraHint reproduces a parse-model defect: a bare
+// value-taking flag followed by another flag name. The rejection must blame
+// the flags, never the (valid) relative path, and the hint must list the
+// supported scan flags so the user can retry without them.
+func TestNaturalScanBadExtraHint(t *testing.T) {
+	reply := `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background","--batch"]}`
+	p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+	r, err := p.Parse(context.Background(), "scan folds.py", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	rej := requireReject(t, r)
+	if !strings.Contains(rej.Reason, "--background") {
+		t.Fatalf("reason does not name the offending flag: %+v", rej)
+	}
+	if !strings.Contains(rej.Hint, "--batch") || strings.Contains(rej.Hint, "relative paths") {
+		t.Fatalf("hint does not point at supported flags: %+v", rej)
+	}
+
+	// Path failures keep the path hint.
+	reply = `{"action":"scan","scan":{"paths":["../escape"]}}`
+	p = newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+	r, err = p.Parse(context.Background(), "scan ../escape", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	rej = requireReject(t, r)
+	if !strings.Contains(rej.Hint, "relative paths") {
+		t.Fatalf("path failure lost the path hint: %+v", rej)
+	}
+
+	// Well-formed extras still build a runnable scan.
+	reply = `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--batch","by-language"]}`
+	p = newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+	r, err = p.Parse(context.Background(), "scan folds.py with by-language batching", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []string{"scan", "--path", "folds.py", "--batch", "by-language", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+}
+
 func TestNaturalForbiddenExtra(t *testing.T) {
 	tests := []string{
 		`{"action":"review","review":{"type":"workspace"},"extra":["--format","yaml"]}`,

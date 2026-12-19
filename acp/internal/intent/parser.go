@@ -5,6 +5,7 @@ package intent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -198,6 +199,15 @@ func (p *Parser) finalizeScan(ctx context.Context, st *State, s *pendingSlots) (
 	si := &contract.ScanIntent{Paths: s.paths, Extra: s.extra}
 	if _, err := contract.BuildScanArgs(si); err != nil {
 		p.clearPending(st)
+		// A rejected extra flag has nothing to do with path syntax, so the
+		// path hint would send the user in the wrong direction: the request
+		// may name a perfectly valid relative path while the parse model
+		// attached a malformed flag pair. Point at the supported flags
+		// instead, and keep the path hint for actual path failures.
+		var flagErr *contract.ExtraFlagError
+		if errors.As(err, &flagErr) {
+			return RejectResult(err.Error(), "Use /scan with supported flags: --batch <none|by-language|by-directory>, --no-plan, --no-dedup, --no-summary, --background <text>."), nil
+		}
 		return RejectResult(err.Error(), "Use /scan with relative paths inside the scan root."), nil
 	}
 	p.clearPending(st)

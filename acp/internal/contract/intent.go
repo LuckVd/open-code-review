@@ -169,6 +169,18 @@ func BuildScanArgs(intent *ScanIntent) ([]string, error) {
 	return args, nil
 }
 
+// ExtraFlagError marks a build failure caused by the intent's Extra flags, as
+// opposed to a path failure. Callers classify it with errors.As to choose a
+// hint that points at flags rather than paths; the reported message text is
+// unchanged.
+type ExtraFlagError struct {
+	Err error
+}
+
+func (e *ExtraFlagError) Error() string { return e.Err.Error() }
+
+func (e *ExtraFlagError) Unwrap() error { return e.Err }
+
 // validateExtra rejects any element of extra that is not a whitelisted flag,
 // is a whitelisted flag missing its value, or carries a value outside the
 // flag's enum. Both "--flag value" and "--flag=value" forms are accepted.
@@ -194,7 +206,7 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 
 		spec, ok := allowed[name]
 		if !ok {
-			return fmt.Errorf("flag not allowed: %s", arg)
+			return &ExtraFlagError{fmt.Errorf("flag not allowed: %s", arg)}
 		}
 
 		if !spec.takesValue {
@@ -204,7 +216,7 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 			// exactly rather than guessing a narrower grammar.
 			if hasInlineValue {
 				if _, err := strconv.ParseBool(value); err != nil {
-					return fmt.Errorf("flag %s: invalid boolean value %q", name, value)
+					return &ExtraFlagError{fmt.Errorf("flag %s: invalid boolean value %q", name, value)}
 				}
 			}
 			continue
@@ -213,18 +225,18 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 		if !hasInlineValue {
 			i++
 			if i >= len(extra) {
-				return fmt.Errorf("flag %s requires a value", name)
+				return &ExtraFlagError{fmt.Errorf("flag %s requires a value", name)}
 			}
 			value = extra[i]
 		}
 
 		if strings.HasPrefix(value, "-") {
-			return fmt.Errorf("flag %s requires a value, got %q which looks like a flag", name, value)
+			return &ExtraFlagError{fmt.Errorf("flag %s requires a value, got %q which looks like a flag", name, value)}
 		}
 
 		if len(spec.enum) > 0 && !slices.Contains(spec.enum, strings.ToLower(value)) {
-			return fmt.Errorf("flag %s: invalid value %q (allowed: %s)",
-				name, value, strings.Join(spec.enum, ", "))
+			return &ExtraFlagError{fmt.Errorf("flag %s: invalid value %q (allowed: %s)",
+				name, value, strings.Join(spec.enum, ", "))}
 		}
 	}
 	return nil

@@ -125,6 +125,7 @@ func TestSlashRejects(t *testing.T) {
 		{"missing value", "/review --from"},
 		{"missing path value", "/scan --path"},
 		{"effort on scan", "/scan --effort high"},
+		{"bare value-taking flag followed by a flag", "/scan --background --batch"},
 		{"stray word", "/review main"},
 		{"bad enum", "/review --effort ultra"},
 		{"build cannot override format", "/review --format yaml"},

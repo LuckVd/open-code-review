@@ -4,6 +4,7 @@
 package contract
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -269,6 +270,30 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 				t.Errorf("BuildReviewArgs(Extra=%v) error = %v, wantErr %v", tt.extra, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestExtraFlagErrorClassification pins the hint-selection contract: extra
+// flag failures must be recognizable as ExtraFlagError while path failures
+// must not, so callers can point the user at the right fix.
+func TestExtraFlagErrorClassification(t *testing.T) {
+	intent := ScanIntent{Paths: []string{"folds.py"}, Extra: []string{"--background", "--batch"}}
+	_, err := BuildScanArgs(&intent)
+	var flagErr *ExtraFlagError
+	if !errors.As(err, &flagErr) {
+		t.Fatalf("flag error not classified as ExtraFlagError: %v", err)
+	}
+
+	intent = ScanIntent{Paths: []string{"../escape"}}
+	_, err = BuildScanArgs(&intent)
+	if errors.As(err, &flagErr) {
+		t.Fatalf("path error classified as ExtraFlagError: %v", err)
+	}
+
+	intent = ScanIntent{Extra: []string{"--effort", "high"}}
+	_, err = BuildScanArgs(&intent)
+	if !errors.As(err, &flagErr) {
+		t.Fatalf("disallowed flag error not classified as ExtraFlagError: %v", err)
 	}
 }
 

@@ -77,7 +77,7 @@ const submitIntentParameters = `{
     "extra": {
       "type": "array",
       "items": {"type": "string"},
-      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
+      "description": "Optional review/scan flags, and only flags the user explicitly asked for. A flag that takes a value must carry it as the next array element (--flag value) or inline (--flag=value); never emit a value-taking flag bare. review: --effort <low|medium|high>, --no-filter, --background <text>, --background-file <path>. scan: --batch <none|by-language|by-directory>, --no-plan, --no-dedup, --no-summary, --background <text>. Do not invent flags."
     },
     "question": {"type": "string", "description": "Required for clarify. Write in the language of the current user request, unless the user explicitly requests another response language."},
     "missing": {
@@ -107,7 +107,7 @@ Rules:
 - Write user-facing question, reason, and hint in the language of the current user request. Honor an explicit request for a different response language. For mixed-language requests, use the language of the surrounding prose, not code, paths, or CLI flags. Do not default to English because these instructions or previous pending slots are in English.
 - Keep schema keys, action values, missing slot names, CLI commands, flags, refs, and paths unchanged. Response language changes presentation only, never the parsed operation or arguments.
 - Greetings and unrelated conversation are out of scope: give a brief, friendly reason and a useful /review or /scan hint in the user's language; do not start a review or switch to general chat.
-- Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed.
+- Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed, and only when the user explicitly asked for them. Every value-taking flag must carry its value (--flag value or --flag=value); a bare value-taking flag is invalid and the whole request will be rejected.
 - If user-facing guidance includes a slash command, use /review --commit <ref> for one commit, /review --from <ref> --to <ref> for a range, or /review for workspace changes. There is no /review commit subcommand.
 - review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
 - review range: compare two refs. Both "from" and "to" are required.
