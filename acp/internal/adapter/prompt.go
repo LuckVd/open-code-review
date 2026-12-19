@@ -86,6 +86,15 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 	}
 	if o.Result != nil {
 		text := presentation.FormatResult(o.Result, root)
+		if r.Review != nil && r.Review.Type == contract.ReviewTypeWorkspace && o.Result.Review != nil && o.Result.Review.Status == contract.StatusSkipped && !workspace.HasPendingChanges(task, root) {
+			// A workspace review skips when it selected no files; without
+			// pending changes that is the expected outcome, so tell the user
+			// which operations review committed work or whole files instead.
+			// Skipped commit and range reviews keep the plain report: the
+			// guidance would contradict the committed-work request the user
+			// just made.
+			text += "\n\n" + presentation.NoPendingChangesGuidance
+		}
 		if o.Err != nil {
 			text += "\nOCR failed: " + o.Err.Error()
 		}

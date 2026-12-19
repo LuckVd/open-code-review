@@ -14,6 +14,11 @@ import (
 	"github.com/alibaba/open-code-review/acp/internal/orchestrator"
 )
 
+// NoPendingChangesGuidance is appended to a skipped workspace review whose
+// repository holds no staged, unstaged, or untracked change, so the report
+// names the operations that do not require pending changes.
+const NoPendingChangesGuidance = "No uncommitted changes were found in this repository: a workspace review covers staged, unstaged and untracked changes only. To review committed work, send /review --commit HEAD for the latest commit, or /review --from <base-ref> --to <head-ref> for a range. To review whole files without a diff, send /scan."
+
 // FormatResult renders OCR findings with safe local navigation when root is set.
 func FormatResult(r *orchestrator.Result, root string) string {
 	if r == nil || r.Review == nil && r.Scan == nil {
