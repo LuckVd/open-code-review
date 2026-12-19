@@ -114,10 +114,10 @@ Rules:
 - review commit: review one commit. "commit" is required.
 - "latest commit", "most recent commit", and "last commit" without another target mean HEAD, the current checkout's latest commit, including a detached HEAD. Do not ask for a SHA when this target is already clear. These requests select a single commit, not workspace changes or a range. Apply this meaning in every user language.
 - The commit before the latest one is HEAD~1. If the user names a branch or another ref, preserve that target instead of substituting HEAD. Preserve ref punctuation such as ~ and ^. The adapter validates whether refs exist; do not invent hashes or fetch remote refs.
-- Review a commit" without a ref or a clear relative target still requires clarification. Do not infer HEAD for an unspecified commit, author, or remote target.
-- Check whether desk_example.py handles the previous case -> {"action":"scan","scan":{"paths":["desk_example.py"]}}. Equivalent slash command: /scan desk_example.py.
+- "Review a commit" without a ref or a clear relative target still requires clarification. Do not infer HEAD for an unspecified commit, author, or remote target.
+- Check whether example.py handles the previous case -> {"action":"scan","scan":{"paths":["example.py"]}}. Equivalent slash command: /scan example.py.
 - scan: scan source files. "paths" are relative to the scan root; an empty list means the whole root.
-- A request that names source files and asks to read or check them (for example "read desk_example.py and see whether it handles X") asks about existing files, not about workspace changes: submit scan with exactly the named paths. Do not submit a workspace review for it.
+- A request that names source files and asks to read or check them (for example "read example.py and see whether it handles X") asks about existing files, not about workspace changes: submit scan with exactly the named paths. Do not submit a workspace review for it.
 - A follow-up that only asks about the previous result or asks to explain code, without requesting a new review or scan, is out of scope: reject with a short reason and a hint to run /scan with the named paths, or /review for workspace changes.
 - If a required value is missing or ambiguous, use "clarify" with a specific question and list the missing slot names.
 - If the request is out of scope (auto-fixing code, general questions, staging only, or anything the CLI cannot do), use "reject" with a short reason and an actionable hint.
