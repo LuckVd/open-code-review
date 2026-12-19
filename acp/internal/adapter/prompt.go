@@ -85,6 +85,7 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
 	if o.Result != nil {
+		s.state.SetDelivered(deliveredFrom(r, o.Result))
 		text := presentation.FormatResult(o.Result, root)
 		if o.Err != nil {
 			text += "\nOCR failed: " + o.Err.Error()
@@ -117,6 +118,41 @@ func (a *Agent) sendRejection(ctx context.Context, id acp.SessionId, text string
 func (a *Agent) sendTerminal(ctx context.Context, id acp.SessionId, text string, reason acp.StopReason) (acp.PromptResponse, error) {
 	err := a.update(ctx, id, text)
 	return a.finishSend(ctx, id, err, reason)
+}
+
+// deliveredFrom summarizes the executed intent and its report so the next
+// turn's parser can resolve references like "that" or "it".
+func deliveredFrom(r intent.Result, res *orchestrator.Result) *intent.Delivered {
+	d := &intent.Delivered{}
+	switch {
+	case r.Review != nil:
+		d.Action = "review"
+		switch r.Review.Type {
+		case contract.ReviewTypeWorkspace:
+			d.Targets = []string{"workspace changes"}
+		case contract.ReviewTypeRange:
+			d.Targets = []string{r.Review.From, r.Review.To}
+		case contract.ReviewTypeCommit:
+			d.Targets = []string{r.Review.Commit}
+		}
+		if res.Review != nil {
+			d.Status = res.Review.Status
+			d.Findings = len(res.Review.Comments)
+		}
+	case r.Scan != nil:
+		d.Action = "scan"
+		d.Targets = append([]string(nil), r.Scan.Paths...)
+		if len(d.Targets) == 0 {
+			d.Targets = []string{"all files"}
+		}
+		if res.Scan != nil {
+			d.Status = res.Scan.Status
+			d.Findings = len(res.Scan.Comments)
+		}
+	default:
+		return nil
+	}
+	return d
 }
 
 func (a *Agent) finishSend(ctx context.Context, id acp.SessionId, err error, reason acp.StopReason) (acp.PromptResponse, error) {

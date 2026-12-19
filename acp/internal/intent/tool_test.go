@@ -5,6 +5,7 @@ package intent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,28 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 func TestBuildUserPromptWithoutState(t *testing.T) {
 	if got := buildUserPrompt("hello", nil); got != "User request:\nhello" {
 		t.Fatalf("prompt = %q", got)
+	}
+}
+
+func TestBuildUserPromptIncludesDelivered(t *testing.T) {
+	st := NewState()
+	st.SetDelivered(&Delivered{Action: "scan", Targets: []string{"points.py"}, Status: "complete", Findings: 3})
+	got := buildUserPrompt("read desk_example.py and see whether it checks that case", st)
+	if !strings.Contains(got, "Previous turn's delivered result") || !strings.Contains(got, `"targets":["points.py"]`) {
+		t.Fatalf("prompt lacks delivered summary: %q", got)
+	}
+	if strings.Contains(got, "Unfinished request") {
+		t.Fatalf("prompt leaked a pending block without pending state: %q", got)
+	}
+
+	st.setPending(&Pending{Action: "scan", Paths: []string{"a.go"}, Missing: []string{"path"}})
+	got = buildUserPrompt("the scan one", st)
+	if !strings.Contains(got, "Unfinished request") || !strings.Contains(got, "Previous turn's delivered result") {
+		t.Fatalf("prompt lacks pending or delivered context: %q", got)
+	}
+
+	st.SetDelivered(nil)
+	if got := buildUserPrompt("hello", st); strings.Contains(got, "Previous turn") {
+		t.Fatalf("prompt kept a cleared delivered summary: %q", got)
 	}
 }

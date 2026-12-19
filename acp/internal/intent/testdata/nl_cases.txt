@@ -80,3 +80,13 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- follow-up names an existing file to check
+input: 读一下 desk_example.py，看看它是否处理了上次报告里说的那种情况
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
+-- pure follow-up question is out of scope
+input: 为什么它忽略了之前购买留下的印章？
+reply: {"action":"reject","reason":"OCR 只能评审改动或扫描文件，无法回答关于之前结果的问题","hint":"用 /scan points.py 检查该文件，或用 /review 评审当前改动。"}
+kind: reject

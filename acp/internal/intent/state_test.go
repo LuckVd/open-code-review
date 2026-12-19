@@ -47,9 +47,45 @@ func TestStateNilReceiver(t *testing.T) {
 	if st.Pending() != nil {
 		t.Fatal("nil state Pending should be nil")
 	}
+	if st.Delivered() != nil {
+		t.Fatal("nil state Delivered should be nil")
+	}
 	st.Clear()
 	st.setPending(&Pending{Action: "review"})
 	st.setPending(nil)
+	st.SetDelivered(&Delivered{Action: "scan"})
+	st.SetDelivered(nil)
+}
+
+func TestDeliveredSurvivesClear(t *testing.T) {
+	st := NewState()
+	st.SetDelivered(&Delivered{Action: "scan", Targets: []string{"points.py"}, Status: "complete", Findings: 3})
+	got := st.Delivered()
+	if got == nil || got.Action != "scan" || got.Status != "complete" || got.Findings != 3 || len(got.Targets) != 1 {
+		t.Fatalf("delivered = %+v", got)
+	}
+	// Delivered must be a copy: mutating it cannot change stored state.
+	got.Targets[0] = "other.py"
+	if again := st.Delivered(); again.Targets[0] != "points.py" {
+		t.Fatalf("stored delivered was mutated through its copy: %+v", again)
+	}
+
+	// Clear drops only the pending clarification; the delivered summary stays
+	// so the next turn can still resolve references to it.
+	st.setPending(&Pending{Action: "review", Missing: []string{"to"}})
+	st.Clear()
+	if st.Pending() != nil {
+		t.Fatal("Clear did not drop the pending clarification")
+	}
+	if st.Delivered() == nil {
+		t.Fatal("Clear dropped the delivered summary")
+	}
+
+	// A new delivery replaces the old one.
+	st.SetDelivered(&Delivered{Action: "review", Targets: []string{"workspace changes"}})
+	if got := st.Delivered(); got.Action != "review" || len(got.Targets) != 1 {
+		t.Fatalf("replacement delivered = %+v", got)
+	}
 }
 
 func TestNewCommandReplacesPending(t *testing.T) {
