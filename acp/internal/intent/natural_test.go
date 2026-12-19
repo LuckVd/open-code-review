@@ -543,3 +543,25 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+// A question about a named file must become a scan of that file, not a
+// zero-change workspace review that silently reports no files completed.
+func TestNaturalFileQuestionScansNamedFile(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	p := newTestParser(llm, nil)
+	st := NewState()
+	r, err := p.Parse(context.Background(), "Read desk_example.py and tell me whether it checks that the queue is left alone", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+	if llm.calls != 1 {
+		t.Fatalf("LLM calls = %d, want 1", llm.calls)
+	}
+	if st.Pending() != nil {
+		t.Fatalf("scan retained pending state: %+v", st.Pending())
+	}
+}

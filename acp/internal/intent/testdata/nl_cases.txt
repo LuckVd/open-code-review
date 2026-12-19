@@ -80,3 +80,13 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- question about a named file scans it
+input: 读一下 desk_example.py，告诉我它有没有检查队列没有被改动
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
+-- behavior question without a file stays rejected
+input: 那这个例子会处理空队列吗
+reply: {"action":"reject","reason":"the question names no file or change set to inspect","hint":"Use /review for changes, or /scan <path> to inspect a file."}
+kind: reject

@@ -268,6 +268,10 @@ Routing is deliberate:
   There is no keyword table, regex or template for natural language, and no
   deterministic fallback: a failed, timed-out or unsupported call becomes a
   clarification or a rejection.
+- A question about one named file is served by a scan of that file, so the
+  named path is inspected instead of silently running a zero-change workspace
+  review. Questions that name no file or change set stay out of scope and are
+  rejected with a hint.
 - Every proposed value is validated before it becomes argv. Refs are checked
   with `git rev-parse --verify <ref>^{commit}`; paths and extra flags go through
   the phase 3 `BuildReviewArgs` / `BuildScanArgs`, which own the whitelist.

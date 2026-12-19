@@ -5,6 +5,7 @@ package intent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,39 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 func TestBuildUserPromptWithoutState(t *testing.T) {
 	if got := buildUserPrompt("hello", nil); got != "User request:\nhello" {
 		t.Fatalf("prompt = %q", got)
+	}
+}
+
+func TestSystemPromptRoutesFileQuestionsToScan(t *testing.T) {
+	for _, required := range []string{
+		"A question about one named file's content or behavior",
+		"never fall back to it for a question",
+		`{"action":"scan","scan":{"paths":["desk_example.py"]}}`,
+		"/scan desk_example.py",
+		"A question that names no file and no change set is out of scope",
+	} {
+		if !strings.Contains(systemPrompt, required) {
+			t.Errorf("system prompt missing file-question routing rule %q", required)
+		}
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(SubmitIntentTool().Parameters, &schema); err != nil {
+		t.Fatalf("schema is not valid JSON: %v", err)
+	}
+	var scan struct {
+		Properties struct {
+			Paths struct {
+				Description string `json:"description"`
+			} `json:"paths"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(schema.Properties["scan"], &scan); err != nil {
+		t.Fatalf("scan schema is not valid JSON: %v", err)
+	}
+	const want = "A question about a named file's content is answered by scanning that file"
+	if !strings.Contains(scan.Properties.Paths.Description, want) {
+		t.Fatalf("scan.paths description missing %q", want)
 	}
 }
