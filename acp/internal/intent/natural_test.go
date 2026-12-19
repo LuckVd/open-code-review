@@ -85,6 +85,32 @@ func TestNaturalLatestCommitInstructionsAndValidation(t *testing.T) {
 	}
 }
 
+func TestNaturalFileNamedRequestRoutesToScan(t *testing.T) {
+	input := "\u8bfb\u4e00\u4e0b desk_example.py\uff0c\u68c0\u67e5\u793a\u4f8b\u65ad\u8a00\u7684\u662f\u4e94\u5206\u949f\u5417"
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	result, err := newTestParser(llm, nil).Parse(context.Background(), input, NewState())
+	if err != nil || llm.calls != 1 || !strings.Contains(llm.lastReq.User, input) {
+		t.Fatalf("parse = %+v, %v; calls=%d", result, err, llm.calls)
+	}
+	// Verify the actual model request carries the file-named routing policy;
+	// the canned reply only tests deterministic validation and argv.
+	for _, required := range []string{
+		`cannot target specific files`,
+		`Requests that name specific files`,
+		`scan with those paths`,
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	if !strings.Contains(string(llm.lastReq.Tool.Parameters), "names specific files to read or check") {
+		t.Error("scan paths schema does not describe file-named requests")
+	}
+	if got := requireIntent(t, result); !equalArgs(got, []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}) {
+		t.Fatalf("file scan argv = %v", got)
+	}
+}
+
 func TestNaturalIntents(t *testing.T) {
 	tests := []struct {
 		name  string

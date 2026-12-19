@@ -66,6 +66,12 @@ input: 扫描整个仓库
 reply: {"action":"scan","scan":{}}
 argv: scan --format json --audience human --color never
 
+-- file named request routes to scan
+# clean checkout, no pending changes: the request names a file to read and check
+input: 读一下 desk_example.py，检查示例断言的是五分钟吗
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
 -- clarify missing refs
 input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}
