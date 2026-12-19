@@ -77,7 +77,7 @@ const submitIntentParameters = `{
     "extra": {
       "type": "array",
       "items": {"type": "string"},
-      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
+      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. --background takes the review's requirement background text. Do not invent flags."
     },
     "question": {"type": "string", "description": "Required for clarify. Write in the language of the current user request, unless the user explicitly requests another response language."},
     "missing": {
@@ -108,6 +108,7 @@ Rules:
 - Keep schema keys, action values, missing slot names, CLI commands, flags, refs, and paths unchanged. Response language changes presentation only, never the parsed operation or arguments.
 - Greetings and unrelated conversation are out of scope: give a brief, friendly reason and a useful /review or /scan hint in the user's language; do not start a review or switch to general chat.
 - Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed.
+- When the request states requirement background for the review - worked examples with expected results, intended behavior, or constraints on correct output - repeat that background as the value of "--background" so the reviewer can verify its findings and suggested fixes against it. Use the user's own wording; do not invent examples or claims, and keep target selection (refs and paths) out of the value. Omit the flag when the request carries no requirement background.
 - If user-facing guidance includes a slash command, use /review --commit <ref> for one commit, /review --from <ref> --to <ref> for a range, or /review for workspace changes. There is no /review commit subcommand.
 - review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
 - review range: compare two refs. Both "from" and "to" are required.

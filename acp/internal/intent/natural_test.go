@@ -518,6 +518,40 @@ func TestNaturalTimeoutDiagnostics(t *testing.T) {
 	}
 }
 
+// A natural-language request that states requirement background must see the
+// background rule in the parser prompt, and a background-carrying intent must
+// reach the OCR argv: the review model cannot trace a suggested fix against a
+// worked example it never received.
+func TestNaturalRequirementBackgroundReachesArgv(t *testing.T) {
+	background := "Props stack in order and stacking stops before the total exceeds the height limit; calculate([4, 4, 2], 6) must return 1."
+	call := `{"action":"review","review":{"type":"workspace"},"extra":["--background","` + background + `"]}`
+	llm := &fakeLLM{call: intentCall(t, call)}
+	input := "Review my changes to stacks.py. Props stack in order and stacking stops before the total exceeds the height limit; calculate([4, 4, 2], 6) must return 1."
+	r, err := newTestParser(llm, nil).Parse(context.Background(), input, NewState())
+	if err != nil || llm.calls != 1 {
+		t.Fatalf("Parse = %+v, %v; calls=%d", r, err, llm.calls)
+	}
+	for _, required := range []string{
+		`"--background"`,
+		"requirement background",
+		"worked examples",
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Fatalf("system prompt missing background rule phrase %q", required)
+		}
+	}
+	if !strings.Contains(llm.lastReq.User, input) {
+		t.Fatal("original request missing from parser prompt")
+	}
+	if !strings.Contains(submitIntentParameters, "--background takes the review's requirement background text") {
+		t.Fatal("tool schema no longer describes the background slot")
+	}
+	want := []string{"review", "--background", background, "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+}
+
 func TestNaturalRequestShape(t *testing.T) {
 	llm := &fakeLLM{call: intentCall(t, workspaceCallJSON)}
 	p := newTestParser(llm, nil)
