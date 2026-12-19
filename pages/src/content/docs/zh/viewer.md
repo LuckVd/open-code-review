@@ -144,7 +144,8 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 - **Tool calls**——每个工具调用及其参数 + 返回结果（可折叠）。
 
 发给模型的完整消息列表和作用域内工具定义**不**在卡片 UI 中渲染；如需要，可直接
-检查 JSONL 转录（每条 `llm_request` 记录的 `messages` 字段）。
+检查 JSONL 转录（非分组请求按 `message_refs` 重建消息，见下文“紧凑请求消息”；
+分组请求仍带完整 `messages` 字段）。
 
 ## 评审评论
 
@@ -183,7 +184,8 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 `main_task` 泳道向下查看。
 **工具调用**中包含你关心的 `code_comment` 的那张卡片，就是产出它的那一轮。卡片的
 Response 显示模型推理；要确切知道发给模型的 prompt + 上下文，在 JSONL 转录中
-打开该请求号的 `llm_request` 记录（其 `messages` 字段）。
+打开该请求号的 `llm_request` 记录（非分组请求按 `message_refs` 重建消息，
+见下文“紧凑请求消息”）。
 
 ### “这个文件为什么静默？”
 
@@ -194,8 +196,8 @@ Response 显示模型推理；要确切知道发给模型的 prompt + 上下文�
 ### “压缩保留 / 丢弃了什么？”
 
 `memory_compression_task` 泳道显示每次压缩轮。其中，Response 窗格有结果摘要；
-被压缩的 compress 区渲染出的 XML 在该轮 `llm_request` 的 `messages`（JSONL 转录中）。
-排查“模型忘了早前上下文”这类反馈时有用——你能看到压缩是否丢弃了相关细节。
+被压缩的 compress 区渲染出的 XML 可从该轮 `llm_request` 记录重建（JSONL 转录中，
+见下文“紧凑请求消息”）。排查“模型忘了早前上下文”这类反馈时有用——你能看到压缩是否丢弃了相关细节。
 
 ## 磁盘存储布局
 
@@ -210,10 +212,24 @@ Response 显示模型推理；要确切知道发给模型的 prompt + 上下文�
 JSONL 文件每行是一个事件：
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 1, "sha256": "3f79bb7b…", "message": {"role": "user", "content": "Review this diff…"}, "timestamp": "2026-06-02T10:15:20Z"}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [1, 2], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+#### 紧凑请求消息
+
+如果在每条 `llm_request` 里内嵌完整对话，会话文件会随轮数二次方增长；因此非分组
+请求改为引用式存储：
+
+- 每条**去重后**的消息只写一次，存为 `message_blob` 记录——`id` 在会话文件内唯一，
+  `sha256` 是消息规范化 JSON 的摘要（用于完整性校验），`message` 存消息对象本身。
+- 请求的 `message_refs` 按消息顺序列出 blob id。请求的第 *i* 条消息就是 `id` 等于
+  `message_refs[i]` 的那条 blob；同一条消息出现两次就引用两次。重建无损。
+
+分组请求（`taskType: "grouping_task"`）仍内嵌完整 `messages` 数组；旧版本写入的
+会话文件读取行为不变。
 
 `filePath` 存放的是**组的 key**：单文件组就是那一个路径；多个文件一起被评审时，
 则是该组路径排序后用逗号连接的结果。

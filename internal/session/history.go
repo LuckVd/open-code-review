@@ -399,7 +399,10 @@ func (sh *SessionHistory) Finalize() error {
 
 // AppendTaskRecord adds a new task record to the file session for the given
 // file path and task type. It auto-assigns the RequestNo based on existing records
-// and writes an llm_request record to the JSONL stream.
+// and writes an llm_request record to the JSONL stream. On regular session files
+// (not analysis trace files) the request messages are persisted in compact
+// content-addressed form — see jsonlWriter.WriteLLMRequest — instead of
+// re-serializing the full conversation on every request.
 func (fs *FileSession) AppendTaskRecord(taskType TaskType, messages []llm.Message) *TaskRecord {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
@@ -452,18 +455,24 @@ func copyToolCalls(tcs []llm.ToolCall) []llm.ToolCall {
 	return cp
 }
 
+// persistMessage is the JSON projection of one conversation message as stored
+// in session JSONL files. It is a named type so the persistence layer can
+// address individual messages (jsonlWriter's content-addressed pool hashes and
+// stores them one by one) while marshaling byte-for-byte like the previous
+// anonymous struct.
+type persistMessage struct {
+	Role          string         `json:"role"`
+	Content       any            `json:"content"`
+	ToolCallID    string         `json:"tool_call_id,omitempty"`
+	ToolCalls     []toolCallJSON `json:"tool_calls,omitempty"`
+	NativePayload any            `json:"native_payload,omitempty"`
+}
+
 // copyMessagesForJSON produces a JSON-friendly slice for persistence.
-func copyMessagesForJSON(msgs []llm.Message) any {
-	type msg struct {
-		Role          string         `json:"role"`
-		Content       any            `json:"content"`
-		ToolCallID    string         `json:"tool_call_id,omitempty"`
-		ToolCalls     []toolCallJSON `json:"tool_calls,omitempty"`
-		NativePayload any            `json:"native_payload,omitempty"`
-	}
-	out := make([]msg, 0, len(msgs))
+func copyMessagesForJSON(msgs []llm.Message) []persistMessage {
+	out := make([]persistMessage, 0, len(msgs))
 	for _, m := range msgs {
-		out = append(out, msg{
+		out = append(out, persistMessage{
 			Role:          m.Role,
 			Content:       m.Content,
 			ToolCallID:    m.ToolCallID,

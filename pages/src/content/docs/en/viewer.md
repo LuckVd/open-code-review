@@ -229,7 +229,9 @@ file in the viewer, and walk down its `main_task` lane. The card whose **tool ca
 include the `code_comment` you care about is the round that produced
 it. The card's Response shows the model's reasoning; for the exact
 prompt + context the model was sent, open the `llm_request` record for
-that request number in the JSONL transcript (its `messages` field).
+that request number in the JSONL transcript. Non-grouping requests store
+their messages compactly — see “Compact request messages” below; grouping
+requests keep a full `messages` field.
 
 ### "Why was this file silent?"
 
@@ -243,10 +245,10 @@ warning.
 
 The `memory_compression_task` lane shows every compression round.
 Inside, the Response pane has the resulting summary; the rendered XML
-of the compress zone that was fed in lives in the round's
-`llm_request` `messages` in the JSONL transcript. Useful when debugging
-a "the model forgot earlier context" complaint — you can see whether
-compression dropped the relevant detail.
+of the compress zone that was fed in can be reconstructed from the round's
+`llm_request` record in the JSONL transcript (see “Compact request messages”
+below). Useful when debugging a "the model forgot earlier context" complaint
+— you can see whether compression dropped the relevant detail.
 
 ## Storage layout on disk
 
@@ -261,10 +263,29 @@ The viewer reads from:
 Each line in the JSONL file is one event:
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 1, "sha256": "3f79bb7b…", "message": {"role": "user", "content": "Review this diff…"}, "timestamp": "2026-06-02T10:15:20Z"}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [1, 2], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+#### Compact request messages
+
+Embedding the whole conversation in every `llm_request` line grows session
+files quadratically with the number of turns, so non-grouping requests
+reference their messages instead:
+
+- Each **distinct** message is written once as a `message_blob` record —
+  `id` is unique within the session file, `sha256` is the digest of the
+  message's canonical JSON (for integrity checks), and `message` holds the
+  message object.
+- The request's `message_refs` lists blob ids in message order. Message *i*
+  of a request is the blob whose `id` equals `message_refs[i]`; a message
+  that appears twice is referenced twice. Reconstruction is lossless.
+
+Grouping requests (`taskType: "grouping_task"`) keep the full `messages`
+array inline, and session files written by older versions are read
+unchanged.
 
 `filePath` holds the **group key**: a single path for a one-file group,
 or the group's paths sorted and comma-joined when several files were

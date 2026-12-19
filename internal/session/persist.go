@@ -6,6 +6,8 @@ package session
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,6 +45,16 @@ type jsonlWriter struct {
 	lockFile        *os.File
 	writer          *bufio.Writer
 	lastUUID        string // tracks chain of records via parentUuid
+
+	// messagePool enables the content-addressed message pool for llm_request
+	// records (see WriteLLMRequest). It is on for regular session files and off
+	// for behavior-analysis trace files, which keep the legacy full-messages
+	// form. poolIDs maps the SHA-256 of a projected message's canonical JSON to
+	// the id of the message_blob record that stores it; nextBlobID hands out
+	// strictly increasing blob ids within this session file.
+	messagePool bool
+	poolIDs     map[string]int64
+	nextBlobID  int64
 }
 
 // newJSONLWriter creates and opens a new JSONL writer for the given session.
@@ -60,6 +72,10 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 		scanPaths:       append([]string(nil), opts.ScanPaths...),
 		resumedFrom:     opts.ResumedFrom,
 		analysisEnabled: opts.AnalysisEnabled,
+		// Regular session files deduplicate repeated conversation history;
+		// analysis trace files keep byte-for-byte legacy output.
+		messagePool: opts.tracePath == "",
+		poolIDs:     make(map[string]int64),
 	}
 	var err error
 	if opts.tracePath != "" {
@@ -263,7 +279,31 @@ func (jw *jsonlWriter) writeReviewItemRecord(recordType, filePath, oldPath, newP
 }
 
 // WriteLLMRequest writes a request entry with the resolved messages.
+//
+// On regular session files, non-grouping requests are stored compactly: each
+// distinct message is written exactly once as a message_blob record (keyed by
+// the SHA-256 of its canonical JSON) and the llm_request references the blobs
+// by id via message_refs in message order. Conversation history only appends
+// (and memory compression shifts mostly-unchanged suffixes), so session size
+// grows with newly added content instead of re-serializing the whole history
+// every request. Reconstruction is lossless: request message i is blob
+// message_refs[i] from the same file. The messages field stays reserved for
+// full snapshots (grouping requests, analysis traces, legacy files) so legacy
+// consumers never misread a partial array.
 func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, requestNo int, messages any) string {
+	if jw.messagePool && taskType != GroupingTask {
+		if msgs, ok := messages.([]persistMessage); ok {
+			return jw.writeLLMRequestCompact(filePath, taskType, requestNo, msgs)
+		}
+		// Unexpected payload type: fall through to the full snapshot so the
+		// record is never silently dropped.
+	}
+	return jw.writeLLMRequestFull(filePath, taskType, requestNo, messages)
+}
+
+// writeLLMRequestFull writes the legacy llm_request record with the complete
+// messages array inline.
+func (jw *jsonlWriter) writeLLMRequestFull(filePath string, taskType TaskType, requestNo int, messages any) string {
 	uuid := generateUUID()
 
 	jw.mu.Lock()
@@ -282,6 +322,75 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 	jw.writeRecordLocked(rec)
 	jw.lastUUID = uuid
 	return uuid
+}
+
+// writeLLMRequestCompact writes the llm_request as message_refs over
+// content-addressed message_blob records. Marshaling happens outside the lock
+// (msgs is a caller-owned copy and marshaling is pure computation); every
+// access to the shared pool happens under jw.mu. If any message fails to
+// marshal, the whole request falls back to the legacy full snapshot with no
+// pool side effects. Blobs precede the referencing record in the buffered
+// stream, so a flushed request can never reference a blob that is not on
+// disk.
+func (jw *jsonlWriter) writeLLMRequestCompact(filePath string, taskType TaskType, requestNo int, msgs []persistMessage) string {
+	uuid := generateUUID()
+
+	data := make([][]byte, len(msgs))
+	for i, m := range msgs {
+		b, err := json.Marshal(m)
+		if err != nil {
+			return jw.writeLLMRequestFull(filePath, taskType, requestNo, msgs)
+		}
+		data[i] = b
+	}
+
+	jw.mu.Lock()
+	defer jw.mu.Unlock()
+	refs := make([]int64, len(msgs))
+	for i := range msgs {
+		sum := sha256.Sum256(data[i])
+		hash := hex.EncodeToString(sum[:])
+		id, ok := jw.poolIDs[hash]
+		if !ok {
+			jw.nextBlobID++
+			id = jw.nextBlobID
+			jw.poolIDs[hash] = id
+			jw.writeMessageBlobLocked(id, hash, data[i])
+		}
+		refs[i] = id
+	}
+
+	rec := map[string]any{
+		"uuid":         uuid,
+		"parentUuid":   jw.lastUUID,
+		"type":         "llm_request",
+		"sessionId":    jw.sessionID,
+		"timestamp":    time.Now().UTC().Format(time.RFC3339),
+		"filePath":     filePath,
+		"taskType":     string(taskType),
+		"request_no":   requestNo,
+		"message_refs": refs,
+	}
+	jw.writeRecordLocked(rec)
+	jw.lastUUID = uuid
+	return uuid
+}
+
+// writeMessageBlobLocked writes one message_blob record. Callers hold jw.mu.
+func (jw *jsonlWriter) writeMessageBlobLocked(id int64, hash string, messageData []byte) {
+	uuid := generateUUID()
+	rec := map[string]any{
+		"uuid":       uuid,
+		"parentUuid": jw.lastUUID,
+		"type":       "message_blob",
+		"sessionId":  jw.sessionID,
+		"timestamp":  time.Now().UTC().Format(time.RFC3339),
+		"id":         id,
+		"sha256":     hash,
+		"message":    json.RawMessage(messageData),
+	}
+	jw.writeRecordLocked(rec)
+	jw.lastUUID = uuid
 }
 
 // WriteLLMResponse writes a response entry with model, content, reasoning, tool calls, and usage.

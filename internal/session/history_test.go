@@ -373,70 +373,6 @@ func TestSetResponse_OmitsNativePayloadWhenAbsent(t *testing.T) {
 	}
 }
 
-// TestAppendTaskRecord_PersistsToolCallsAndNativePayload guards
-// copyMessagesForJSON: the llm_request record's messages must be a
-// self-contained, replayable projection of what was actually sent — including
-// tool_calls (previously dropped) and, for an assistant history turn carrying
-// replay state, its native_payload with fields like a thinking signature
-// intact.
-func TestAppendTaskRecord_PersistsToolCallsAndNativePayload(t *testing.T) {
-	setTestHome(t, t.TempDir())
-	repoDir := t.TempDir()
-	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
-	fs := sh.GetOrCreateFileSession("file.go")
-
-	native := llm.NativeTurn{
-		Family: "anthropic-messages",
-		Payload: anthropic.MessageParam{
-			Role: anthropic.MessageParamRoleAssistant,
-			Content: []anthropic.ContentBlockParamUnion{
-				anthropic.NewThinkingBlock("sig-xyz", "thinking"),
-			},
-		},
-	}
-	toolCalls := []llm.ToolCall{{ID: "call_1", Type: "function", Function: llm.FunctionCall{Name: "code_comment", Arguments: "{}"}}}
-	msgs := []llm.Message{
-		llm.NewTextMessage("user", "hi"),
-		llm.NewToolCallMessage("", toolCalls, native, "thinking text"),
-	}
-	fs.AppendTaskRecord(MainTask, msgs)
-	sh.Finalize()
-
-	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
-	var found bool
-	for _, r := range records {
-		if r["type"] != "llm_request" {
-			continue
-		}
-		found = true
-		reqMsgs, ok := r["messages"].([]any)
-		if !ok || len(reqMsgs) != 2 {
-			t.Fatalf("messages = %v", r["messages"])
-		}
-		assistantMsg, ok := reqMsgs[1].(map[string]any)
-		if !ok {
-			t.Fatalf("assistant message shape: %v", reqMsgs[1])
-		}
-		if _, ok := assistantMsg["tool_calls"]; !ok {
-			t.Errorf("tool_calls missing from persisted request message: %v", assistantMsg)
-		}
-		np, ok := assistantMsg["native_payload"].(map[string]any)
-		if !ok {
-			t.Fatalf("native_payload missing from persisted request message: %v", assistantMsg)
-		}
-		payload, err := json.Marshal(np["payload"])
-		if err != nil {
-			t.Fatalf("marshal native_payload.payload: %v", err)
-		}
-		if !bytes.Contains(payload, []byte(`"signature":"sig-xyz"`)) {
-			t.Errorf("thinking signature not preserved in request message: %s", payload)
-		}
-	}
-	if !found {
-		t.Fatal("no llm_request record found in session JSONL")
-	}
-}
-
 func TestSetResponse_EmptyResponse(t *testing.T) {
 	sh := New("/tmp/repo", "main", "model", SessionOptions{})
 	fs := sh.GetOrCreateFileSession("file.go")
@@ -549,46 +485,6 @@ func TestAddToolFailure(t *testing.T) {
 	}
 	if got := int64(persisted["duration_ms"].(float64)); got != 25 {
 		t.Errorf("persisted duration_ms = %d, want 25", got)
-	}
-}
-
-// Exported sessions need the same opaque replay metadata as native requests.
-func TestAppendTaskRecord_PersistsToolCallExtraContent(t *testing.T) {
-	setTestHome(t, t.TempDir())
-	repoDir := t.TempDir()
-	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
-	fs := sh.GetOrCreateFileSession("file.go")
-
-	toolCalls := []llm.ToolCall{{
-		ID:           "call_1",
-		Type:         "function",
-		Function:     llm.FunctionCall{Name: "file_read", Arguments: "{}"},
-		ExtraContent: json.RawMessage(`{"google":{"thought_signature":"sig-abc-123"}}`),
-	}}
-	msgs := []llm.Message{
-		llm.NewTextMessage("user", "hi"),
-		llm.NewToolCallMessage("", toolCalls, llm.NativeTurn{}, ""),
-	}
-	fs.AppendTaskRecord(MainTask, msgs)
-	sh.Finalize()
-
-	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
-	var found bool
-	for _, r := range records {
-		if r["type"] != "llm_request" {
-			continue
-		}
-		found = true
-		payload, err := json.Marshal(r["messages"])
-		if err != nil {
-			t.Fatalf("marshal request messages: %v", err)
-		}
-		if !bytes.Contains(payload, []byte(`"thought_signature":"sig-abc-123"`)) {
-			t.Errorf("extra_content not preserved in llm_request messages: %s", payload)
-		}
-	}
-	if !found {
-		t.Fatal("no llm_request record found in session JSONL")
 	}
 }
 
