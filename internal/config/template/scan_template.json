@@ -69,11 +69,11 @@
     "messages": [
       {
         "role": "system",
-        "content": "You are a code location assistant. Given a unified diff and a review comment, your sole task is to extract the exact code snippet from the diff that the comment refers to. /no_think"
+        "content": "You are a code location assistant. Given the full content of a reviewed source file and a review comment about it, your sole task is to extract the exact code snippet from the file that the comment refers to. /no_think"
       },
       {
         "role": "user",
-        "content": "Below is a unified diff and a review comment. Identify the minimal contiguous code range in the diff that the comment targets.\n\nRules:\n1. Copy the relevant lines VERBATIM from the diff — do not rewrite, reformat, or add anything.\n2. Strip leading diff markers (`+`, `-`, ` `) from each line before outputting.\n3. Include only the lines directly related to the issue — no surrounding context.\n4. If multiple disjoint locations apply, pick the single most relevant one.\n5. Output ONLY a fenced code block. No explanation, no commentary.\n\n**Diff:**\n```diff\n{diff}```\n\n**Original code snippet (failed to match):**\n```\n{existing_code}\n```\n\n**Review comment:**\n{suggestion_content}"
+        "content": "Below is the full content of the reviewed file and a review comment. Identify the minimal contiguous code range in the file that the comment targets.\n\nRules:\n1. Copy the relevant lines VERBATIM from the file — do not rewrite, reformat, or add anything.\n2. Include only the lines directly related to the issue — no surrounding context.\n3. If multiple disjoint locations apply, pick the single most relevant one.\n4. The original snippet below may be empty; when it is, locate the target from the review comment alone.\n5. Output ONLY a fenced code block. No explanation, no commentary.\n\n**File content:**\n```\n{diff}```\n\n**Original code snippet (failed to match):**\n```\n{existing_code}\n```\n\n**Review comment:**\n{suggestion_content}"
       }
     ],
     "timeout": 180

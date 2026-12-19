@@ -80,3 +80,8 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- follow-up naming a file routes to scan
+input: 那 desk_example.py 有没有覆盖六个包子三个馅的用例？
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never

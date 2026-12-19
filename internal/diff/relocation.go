@@ -30,8 +30,19 @@ func BuildReLocationMessages(cm *model.LlmComment, d *model.Diff, task *template
 		return nil
 	}
 
+	// Scan reviews whole files through a synthetic Diff whose Diff field is
+	// empty and whose NewFileContent carries the entire file (see
+	// model.ScanItem.AsDiff). Rendering an empty {diff} would ask the
+	// re-location model to extract a snippet from nothing — exactly how scan
+	// findings ended up with no line number — so fall back to the full file
+	// content; it is the only text that can anchor the comment. Review-mode
+	// diffs keep their hunks here.
+	relocationSource := d.Diff
+	if strings.TrimSpace(relocationSource) == "" && d.NewFileContent != "" {
+		relocationSource = d.NewFileContent
+	}
 	replacer := strings.NewReplacer(
-		"{diff}", d.Diff,
+		"{diff}", relocationSource,
 		"{existing_code}", cm.ExistingCode,
 		"{suggestion_content}", cm.Content,
 	)

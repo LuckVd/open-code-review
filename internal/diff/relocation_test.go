@@ -6,6 +6,7 @@ package diff
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
@@ -293,5 +294,59 @@ func TestExtractCodeBlock(t *testing.T) {
 				t.Errorf("extractCodeBlock() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestBuildReLocationMessages_ScanSyntheticDiffUsesFileContent pins the scan
+// fallback: scan reviews whole files through a synthetic Diff whose Diff field
+// is empty and whose NewFileContent carries the entire file. The re-location
+// prompt must carry the file content instead of an empty diff block, or the
+// model has nothing to extract a snippet from and the finding loses its line
+// number.
+func TestBuildReLocationMessages_ScanSyntheticDiffUsesFileContent(t *testing.T) {
+	d := &model.Diff{
+		NewPath:        "portions.py",
+		NewFileContent: "def make_portions(buns, fillings):\n    return round(buns / 2)\n",
+	}
+	cm := model.LlmComment{
+		Path:    "portions.py",
+		Content: "round() rounds 3.5 up; use integer division",
+	}
+
+	msgs := BuildReLocationMessages(&cm, d, makeTask())
+	if len(msgs) != 2 {
+		t.Fatalf("got %d messages, want 2", len(msgs))
+	}
+	text := msgs[1].ExtractText()
+	if !strings.Contains(text, "def make_portions(buns, fillings):") {
+		t.Errorf("file content missing from re-location prompt: %q", text)
+	}
+	if strings.Contains(text, "{diff}") {
+		t.Errorf("placeholder {diff} left unsubstituted: %q", text)
+	}
+}
+
+// TestReLocateComment_ScanResolvesFromFileContent runs the full re-location
+// path against a scan-mode synthetic diff: the model quotes a verbatim line
+// from the file content and the comment resolves to file line numbers via
+// resolveFromFileContent.
+func TestReLocateComment_ScanResolvesFromFileContent(t *testing.T) {
+	d := &model.Diff{
+		NewPath:        "portions.py",
+		NewFileContent: "def make_portions(buns, fillings):\n    return round(buns / 2)\n",
+	}
+	cm := model.LlmComment{
+		Path:    "portions.py",
+		Content: "round() rounds 3.5 up; use integer division",
+	}
+	client := &mockLLMClient{response: newMockResponse("```python\nreturn round(buns / 2)\n```")}
+
+	ok, resp := ReLocateComment(context.Background(), &cm, d, client,
+		BuildReLocationMessages(&cm, d, makeTask()), "test-model", 1000)
+	if !ok || resp == nil {
+		t.Fatalf("ReLocateComment ok=%v resp=%v, want resolved", ok, resp)
+	}
+	if cm.StartLine != 2 || cm.EndLine != 2 {
+		t.Fatalf("lines = %d-%d, want 2-2", cm.StartLine, cm.EndLine)
 	}
 }

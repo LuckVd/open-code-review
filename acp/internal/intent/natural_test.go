@@ -543,3 +543,35 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+// TestNaturalFileNamedRequestRoutesToScan pins the parser contract for a
+// file-named follow-up: a request that names a specific file to examine must
+// parse as a scan of that path, and the parse request must carry the routing
+// rule plus a worked example so the model sees file-named follow-ups are
+// scans, never workspace reviews.
+func TestNaturalFileNamedRequestRoutesToScan(t *testing.T) {
+	input := "\u90a3 desk_example.py \u6709\u6ca1\u6709\u8986\u76d6\u516d\u4e2a\u5305\u5b50\u4e09\u9985\u7684\u7528\u4f8b\uff1f"
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	result, err := newTestParser(llm, nil).Parse(context.Background(), input, NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	got := requireIntent(t, result)
+	want := []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}
+	if !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+	for _, required := range []string{
+		"names one or more specific files or directories",
+		"never answer a file-named request with a workspace review",
+		`{"action":"scan","scan":{"paths":["desk_example.py"]}}`,
+		"/scan --path desk_example.py",
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Fatalf("system prompt missing %q", required)
+		}
+	}
+	if !strings.Contains(llm.lastReq.User, input) {
+		t.Fatalf("user prompt missing request text: %q", llm.lastReq.User)
+	}
+}
