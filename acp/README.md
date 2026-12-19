@@ -293,7 +293,14 @@ current user's language, honoring an explicit response-language request.
 Commands, flags, refs, paths and protocol fields are not translated. This is a
 model instruction, not a deterministic translation guarantee: tests cover the
 instruction and preservation of localized responses, not every provider's
-language adherence. Fixed configuration/validation/timeout messages and report
+language adherence. When the model's `question` or `reason` nevertheless comes
+back in a clearly different script than the request (for example Chinese text
+for an English request), the parser retries the call once with a corrective
+instruction, inside the same parsing timeout; the first response stands when
+the retry also mismatches or fails. The guard counts prose letters per Unicode
+script after excluding code tokens, so it cannot catch same-script language
+errors or short foreign fragments, and an explicit response-language request
+still wins. Fixed configuration/validation/timeout messages and report
 labels remain English. Anthropic intent parsing disables Thinking to support
 the forced `submit_intent` call; OCR's review-model Thinking is unchanged.
 

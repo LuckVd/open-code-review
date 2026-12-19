@@ -464,6 +464,40 @@ func TestNaturalLLMFailures(t *testing.T) {
 	}
 }
 
+// The unusableIntent helper is the single source of applyRaw's direct
+// rejection messages; pin the exact wording and hints so a refactor cannot
+// drift what the user sees.
+func TestNaturalInvalidIntentMessages(t *testing.T) {
+	for _, tc := range []struct {
+		name, args, wantMsg, wantHint string
+	}{
+		{"review without object", `{"action":"review"}`,
+			"the LLM returned action review without a review object", "Try again, or use /review."},
+		{"unknown review type", `{"action":"review","review":{"type":"sideways"}}`,
+			"the LLM returned an unknown review type: sideways", "Try again, or use /review."},
+		{"scan without object", `{"action":"scan"}`,
+			"the LLM returned action scan without a scan object", "Try again, or use /scan."},
+		{"clarify without question", `{"action":"clarify"}`,
+			"the LLM returned clarify without a question", "Try again, or use /review or /scan."},
+		{"reject without reason", `{"action":"reject"}`,
+			"the LLM returned reject without a reason", "Try again, or use /review or /scan."},
+		{"unknown action", `{"action":"dance"}`,
+			"the LLM returned an unknown action: dance", "Try again, or use /review or /scan."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			llm := &fakeLLM{call: intentCall(t, tc.args)}
+			r, err := newTestParser(llm, nil).Parse(context.Background(), "x", NewState())
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			rej := requireReject(t, r)
+			if rej.Reason != tc.wantMsg || rej.Hint != tc.wantHint {
+				t.Fatalf("reject = (%q, %q), want (%q, %q)", rej.Reason, rej.Hint, tc.wantMsg, tc.wantHint)
+			}
+		})
+	}
+}
+
 func TestNaturalTimeout(t *testing.T) {
 	llm := &fakeLLM{block: true}
 	p := newTestParser(llm, nil).WithTimeout(20 * time.Millisecond)
