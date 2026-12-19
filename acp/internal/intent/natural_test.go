@@ -85,6 +85,35 @@ func TestNaturalLatestCommitInstructionsAndValidation(t *testing.T) {
 	}
 }
 
+func TestNaturalNamedCommittedFileInstructionsAndValidation(t *testing.T) {
+	input := "Check the committed desk_example.py: does it check that result?"
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	st := NewState()
+	result, err := newTestParser(llm, nil).Parse(context.Background(), input, st)
+	if err != nil || llm.calls != 1 || !strings.Contains(llm.lastReq.User, input) {
+		t.Fatalf("parse = %+v, %v; calls=%d", result, err, llm.calls)
+	}
+	// Verify the actual model request carries the named-file routing policy;
+	// the canned response only tests deterministic validation and argv.
+	for _, required := range []string{
+		`{"action":"scan","scan":{"paths":["desk_example.py"]}}`,
+		`/scan --path desk_example.py`,
+		`already committed and the working tree is clean`,
+		`reports nothing on a clean checkout`,
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	want := []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, result); !equalArgs(got, want) {
+		t.Fatalf("named-file scan argv = %v, want %v", got, want)
+	}
+	if st.Pending() != nil {
+		t.Fatalf("completed request retained pending state: %+v", st.Pending())
+	}
+}
+
 func TestNaturalIntents(t *testing.T) {
 	tests := []struct {
 		name  string

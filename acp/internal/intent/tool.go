@@ -70,7 +70,7 @@ const submitIntentParameters = `{
         "paths": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "Relative paths to scan. Omit or leave empty to scan the whole root."
+          "description": "Relative paths to scan. Omit or leave empty to scan the whole root. Set paths when the request names specific files or directories to review, even if they are already committed."
         }
       }
     },
@@ -116,6 +116,7 @@ Rules:
 - The commit before the latest one is HEAD~1. If the user names a branch or another ref, preserve that target instead of substituting HEAD. Preserve ref punctuation such as ~ and ^. The adapter validates whether refs exist; do not invent hashes or fetch remote refs.
 - "Review a commit" without a ref or a clear relative target still requires clarification. Do not infer HEAD for an unspecified commit, author, or remote target.
 - scan: scan source files. "paths" are relative to the scan root; an empty list means the whole root.
+- When the request names specific files or directories to review, check, examine, or ask questions about their contents, route to scan with those paths, even when the files are already committed and the working tree is clean. Workspace review only covers the current uncommitted change set and reports nothing on a clean checkout, so never substitute it for a named-file request and do not ask for a diff first.
 - If a required value is missing or ambiguous, use "clarify" with a specific question and list the missing slot names.
 - If the request is out of scope (auto-fixing code, general questions, staging only, or anything the CLI cannot do), use "reject" with a short reason and an actionable hint.
 - The CLI cannot review only the staged area. Reject that with a hint to use /review or git add first.
@@ -124,6 +125,7 @@ Examples (the same meanings apply in other languages):
 - Review the latest commit -> {"action":"review","review":{"type":"commit","commit":"HEAD"}}. Equivalent slash command: /review --commit HEAD.
 - Review the commit before the latest one -> {"action":"review","review":{"type":"commit","commit":"HEAD~1"}}.
 - Review the latest commit on feature -> {"action":"review","review":{"type":"commit","commit":"feature"}}.
+- Check the committed desk_example.py -> {"action":"scan","scan":{"paths":["desk_example.py"]}}. Equivalent slash command: /scan --path desk_example.py.
 `
 
 func buildUserPrompt(text string, st *State) string {
