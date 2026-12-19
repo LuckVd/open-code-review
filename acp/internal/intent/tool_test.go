@@ -5,6 +5,7 @@ package intent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,21 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 func TestBuildUserPromptWithoutState(t *testing.T) {
 	if got := buildUserPrompt("hello", nil); got != "User request:\nhello" {
 		t.Fatalf("prompt = %q", got)
+	}
+}
+
+// A follow-up that names a committed, unchanged file must be directed to scan
+// with those paths: review only covers change sets and cannot select paths.
+func TestSystemPromptNamedFileRule(t *testing.T) {
+	for _, required := range []string{
+		"names specific files or directories",
+		"already committed and unchanged",
+		"cannot select individual paths",
+		"combines an executable target",
+		`{"action":"scan","scan":{"paths":["desk_example.py"]}}`,
+	} {
+		if !strings.Contains(systemPrompt, required) {
+			t.Errorf("system prompt missing %q", required)
+		}
 	}
 }

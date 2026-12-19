@@ -66,6 +66,16 @@ input: 扫描整个仓库
 reply: {"action":"scan","scan":{}}
 argv: scan --format json --audience human --color never
 
+-- committed file follow-up maps to scan
+input: 把已提交的 desk_example.py 也纳入评审
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
+-- review a named file maps to scan
+input: 评审一下 labels.py 这个文件
+reply: {"action":"scan","scan":{"paths":["labels.py"]}}
+argv: scan --path labels.py --format json --audience human --color never
+
 -- clarify missing refs
 input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}

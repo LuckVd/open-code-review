@@ -518,6 +518,29 @@ func TestNaturalTimeoutDiagnostics(t *testing.T) {
 	}
 }
 
+func TestNaturalNamedFileFollowUpScansPath(t *testing.T) {
+	input := "\u628a\u5df2\u63d0\u4ea4\u7684 desk_example.py \u4e5f\u7eb3\u5165\u8bc4\u5ba1\uff0c\u5e76\u8bf4\u660e\u5b83\u662f\u5426\u68c0\u67e5\u4e86\u7b54\u6848"
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	result, err := newTestParser(llm, nil).Parse(context.Background(), input, NewState())
+	if err != nil || llm.calls != 1 {
+		t.Fatalf("parse = %+v, %v; calls=%d", result, err, llm.calls)
+	}
+	for _, required := range []string{
+		"names specific files or directories",
+		"already committed and unchanged",
+		"cannot select individual paths",
+		"submit the executable part",
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	got := requireIntent(t, result)
+	if !equalArgs(got, []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}) {
+		t.Fatalf("named-file argv = %v", got)
+	}
+}
+
 func TestNaturalRequestShape(t *testing.T) {
 	llm := &fakeLLM{call: intentCall(t, workspaceCallJSON)}
 	p := newTestParser(llm, nil)
