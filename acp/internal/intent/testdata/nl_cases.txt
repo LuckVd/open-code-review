@@ -71,6 +71,16 @@ input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}
 kind: clarify
 
+-- review named file runs as whole-file scan
+input: 评审一下 desk_example.py，看它有没有覆盖 12 分的边界
+reply: {"action":"review","review":{"type":"workspace","paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
+-- named files cannot narrow a commit review
+input: 评审最新提交里的 desk_example.py
+reply: {"action":"review","review":{"type":"commit","commit":"HEAD","paths":["desk_example.py"]}}
+kind: reject
+
 -- reject staged only
 input: 只评审暂存区
 reply: {"action":"reject","reason":"the CLI cannot review only the staged area","hint":"Use /review for the whole change set, or stage nothing."}

@@ -166,11 +166,17 @@ func mergeReviewSlots(prev *pendingSlots, raw *rawIntent) *pendingSlots {
 	} else {
 		s.reviewType = raw.Review.Type
 	}
+	if raw.Review.Paths != nil {
+		s.paths = append([]string(nil), raw.Review.Paths...)
+	}
 	if prev == nil || prev.action != actionReview || prev.reviewType != s.reviewType {
 		return s
 	}
 	if raw.Extra == nil {
 		s.extra = append([]string(nil), prev.extra...)
+	}
+	if raw.Review.Paths == nil {
+		s.paths = append([]string(nil), prev.paths...)
 	}
 	if s.reviewType == reviewWorkspace {
 		return s

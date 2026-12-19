@@ -146,6 +146,30 @@ func (p *Parser) clearPending(st *State) {
 
 // finalizeReview validates slots, builds argv, checks refs, and updates state.
 func (p *Parser) finalizeReview(ctx context.Context, st *State, s *pendingSlots) (Result, error) {
+	// A diff review selects commits and changed files; it cannot narrow itself
+	// to named paths, and a committed, unchanged file never enters its change
+	// set. Files the user asked to review therefore run as a whole-file scan,
+	// the only OCR mode that reads such files. A commit or range target makes
+	// the named paths unsatisfiable, so the request is rejected instead of
+	// silently dropping them and selecting something the user did not name.
+	if len(s.paths) > 0 && (s.reviewType == reviewCommit || s.reviewType == reviewRange || s.commit != "" || s.from != "" || s.to != "") {
+		p.clearPending(st)
+		return RejectResult(
+			"files named for review cannot be combined with a commit or range: a diff review selects commits, not files",
+			"Review the commit or range without file filters, or scan the files with /scan --path <file>."), nil
+	}
+	if len(s.paths) > 0 {
+		si := &contract.ScanIntent{Paths: s.paths, Extra: s.extra}
+		if _, err := contract.BuildScanArgs(si); err != nil {
+			p.clearPending(st)
+			return RejectResult(
+				"reviewing named files runs as a whole-file scan; scan rejected the request: "+err.Error(),
+				"Use relative paths inside the scan root with scan-supported flags, or run /scan directly."), nil
+		}
+		p.clearPending(st)
+		return IntentResult(nil, si), nil
+	}
+
 	var ri *contract.ReviewIntent
 	var missing []string
 

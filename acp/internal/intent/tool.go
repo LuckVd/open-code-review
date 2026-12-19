@@ -24,10 +24,11 @@ type rawIntent struct {
 }
 
 type rawReview struct {
-	Type   string `json:"type"`
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Commit string `json:"commit"`
+	Type   string   `json:"type"`
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Commit string   `json:"commit"`
+	Paths  []string `json:"paths"`
 }
 
 type rawScan struct {
@@ -59,7 +60,12 @@ const submitIntentParameters = `{
         },
         "from": {"type": "string", "description": "Base ref for range."},
         "to": {"type": "string", "description": "Head ref for range."},
-        "commit": {"type": "string", "description": "Single commit SHA or Git ref. Use HEAD for the latest/most recent commit of the current checkout; HEAD~1 for the commit before it. Preserve an explicitly named ref."}
+        "commit": {"type": "string", "description": "Single commit SHA or Git ref. Use HEAD for the latest/most recent commit of the current checkout; HEAD~1 for the commit before it. Preserve an explicitly named ref."},
+        "paths": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Relative paths of specific files the user asked to review. Fill it only when the request names concrete files and gives no commit or range; such requests run as whole-file scans of those paths. Never combine with from, to or commit."
+        }
       },
       "required": ["type"]
     },
@@ -112,6 +118,7 @@ Rules:
 - review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
 - review range: compare two refs. Both "from" and "to" are required.
 - review commit: review one commit. "commit" is required.
+- review paths: when the user asks to review specific files by path and gives no commit or range, list the relative paths in review.paths. A diff review only selects changed files and would silently skip a committed, unchanged file, so the adapter reviews named files as whole-file scans. The slash equivalent is /scan --path <file>. Never fill review.paths together with from, to or commit.
 - "latest commit", "most recent commit", and "last commit" without another target mean HEAD, the current checkout's latest commit, including a detached HEAD. Do not ask for a SHA when this target is already clear. These requests select a single commit, not workspace changes or a range. Apply this meaning in every user language.
 - The commit before the latest one is HEAD~1. If the user names a branch or another ref, preserve that target instead of substituting HEAD. Preserve ref punctuation such as ~ and ^. The adapter validates whether refs exist; do not invent hashes or fetch remote refs.
 - "Review a commit" without a ref or a clear relative target still requires clarification. Do not infer HEAD for an unspecified commit, author, or remote target.

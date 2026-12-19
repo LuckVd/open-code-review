@@ -122,6 +122,11 @@ func TestNaturalIntents(t *testing.T) {
 			[]string{"review", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"},
 		},
 		{
+			"review with named files becomes a whole-file scan",
+			`{"action":"review","review":{"type":"workspace","paths":["desk_example.py"]}}`,
+			[]string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
 			"scan with extra",
 			`{"action":"scan","scan":{"paths":["pkg"]},"extra":["--batch","by-language"]}`,
 			[]string{"scan", "--path", "pkg", "--batch", "by-language", "--format", "json", "--audience", "human", "--color", "never"},
@@ -143,6 +148,75 @@ func TestNaturalIntents(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNaturalReviewNamedFiles(t *testing.T) {
+	t.Run("instructions and schema name the paths policy", func(t *testing.T) {
+		llm := &fakeLLM{call: intentCall(t, `{"action":"review","review":{"type":"workspace","paths":["desk_example.py"]}}`)}
+		r, err := newTestParser(llm, nil).Parse(context.Background(), "review desk_example.py", NewState())
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		for _, required := range []string{
+			"review.paths",
+			"whole-file scans",
+			"silently skip a committed, unchanged file",
+		} {
+			if !strings.Contains(llm.lastReq.System, required) {
+				t.Errorf("model instructions missing %q", required)
+			}
+		}
+		if !strings.Contains(string(llm.lastReq.Tool.Parameters), "whole-file scans") {
+			t.Error("review.paths schema does not describe the scan conversion")
+		}
+		if got := requireIntent(t, r); !equalArgs(got, []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}) {
+			t.Fatalf("named-file review argv = %v", got)
+		}
+	})
+
+	t.Run("commit or range target rejects named files", func(t *testing.T) {
+		for _, reply := range []string{
+			`{"action":"review","review":{"type":"commit","commit":"HEAD","paths":["desk_example.py"]}}`,
+			`{"action":"review","review":{"type":"range","from":"main","to":"feature","paths":["desk_example.py"]}}`,
+		} {
+			llm := &fakeLLM{call: intentCall(t, reply)}
+			state := NewState()
+			r, err := newTestParser(llm, nil).Parse(context.Background(), "review desk_example.py in HEAD", state)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if r.Kind != KindReject || !strings.Contains(r.Reject.Reason, "cannot be combined with a commit or range") {
+				t.Fatalf("named files with commit/range = %+v, want rejection", r)
+			}
+			if state.Pending() != nil {
+				t.Fatalf("rejected request retained pending state: %+v", state.Pending())
+			}
+		}
+	})
+
+	t.Run("review-only flag is judged against the scan whitelist", func(t *testing.T) {
+		llm := &fakeLLM{call: intentCall(t, `{"action":"review","review":{"type":"workspace","paths":["desk_example.py"]},"extra":["--effort","high"]}`)}
+		r, err := newTestParser(llm, nil).Parse(context.Background(), "review desk_example.py", NewState())
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if r.Kind != KindReject || !strings.Contains(r.Reject.Reason, "whole-file scan") {
+			t.Fatalf("named files with --effort = %+v, want rejection", r)
+		}
+	})
+
+	t.Run("pending paths survive a clarify round and convert", func(t *testing.T) {
+		llm := &fakeLLM{call: intentCall(t, `{"action":"review","review":{"type":"workspace"}}`)}
+		state := NewState()
+		state.setPending(&Pending{Action: actionReview, ReviewType: reviewWorkspace, Paths: []string{"desk_example.py"}, Missing: []string{"paths"}})
+		r, err := newTestParser(llm, nil).Parse(context.Background(), "desk_example.py", state)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if got := requireIntent(t, r); !equalArgs(got, []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}) {
+			t.Fatalf("resumed named-file review argv = %v", got)
+		}
+	})
 }
 
 func TestNaturalClarify(t *testing.T) {
