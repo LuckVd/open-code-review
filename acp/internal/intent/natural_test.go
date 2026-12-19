@@ -145,6 +145,36 @@ func TestNaturalIntents(t *testing.T) {
 	}
 }
 
+func TestNaturalFileFollowUpIsScanNotWorkspaceReview(t *testing.T) {
+	input := "Read desk_example.py next and tell me whether it checks the result or covers five crates out and two returned."
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	p := newTestParser(llm, nil)
+	r, err := p.Parse(context.Background(), input, NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+	// The model instructions must route file-inspection follow-ups to a scan of
+	// the named files and forbid the workspace-review fallback that silently
+	// skips them when there are no local changes.
+	for _, required := range []string{
+		`"read desk_example.py next and tell me whether it checks the result"`,
+		"are scan requests for those paths, not workspace reviews",
+		"skips the named files entirely",
+		`{"action":"scan","scan":{"paths":["desk_example.py"]}}`,
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	if !strings.Contains(llm.lastReq.User, input) {
+		t.Fatal("original request missing from the user prompt")
+	}
+}
+
 func TestNaturalClarify(t *testing.T) {
 	reply := `{"action":"clarify","question":"Which two refs?","missing":["from","to"],"review":{"type":"range"}}`
 	p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)

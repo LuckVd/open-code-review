@@ -46,7 +46,7 @@ const submitIntentParameters = `{
     "action": {
       "type": "string",
       "enum": ["review", "scan", "clarify", "reject"],
-      "description": "review or scan to request work; clarify when a value is missing; reject when the request is out of scope."
+      "description": "review or scan to request work; clarify when a value is missing; reject when the request is out of scope. A follow-up that names files to read or check is a scan of those files."
     },
     "review": {
       "type": "object",
@@ -70,7 +70,7 @@ const submitIntentParameters = `{
         "paths": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "Relative paths to scan. Omit or leave empty to scan the whole root."
+          "description": "Relative paths to scan. Omit or leave empty to scan the whole root. Also the target of follow-up requests that name files to read or check, such as \"read X next and tell me whether it checks the result\"."
         }
       }
     },
@@ -116,6 +116,8 @@ Rules:
 - The commit before the latest one is HEAD~1. If the user names a branch or another ref, preserve that target instead of substituting HEAD. Preserve ref punctuation such as ~ and ^. The adapter validates whether refs exist; do not invent hashes or fetch remote refs.
 - "Review a commit" without a ref or a clear relative target still requires clarification. Do not infer HEAD for an unspecified commit, author, or remote target.
 - scan: scan source files. "paths" are relative to the scan root; an empty list means the whole root.
+- Requests that name files to read, check, or explain, including follow-ups after a finished review or scan ("read desk_example.py next and tell me whether it checks the result"), are scan requests for those paths, not workspace reviews. Submit scan with the named relative paths so the named files are analyzed.
+- Never fall back to a workspace review when the request names files to inspect: with no local changes a workspace review skips the named files entirely.
 - If a required value is missing or ambiguous, use "clarify" with a specific question and list the missing slot names.
 - If the request is out of scope (auto-fixing code, general questions, staging only, or anything the CLI cannot do), use "reject" with a short reason and an actionable hint.
 - The CLI cannot review only the staged area. Reject that with a hint to use /review or git add first.
@@ -124,6 +126,7 @@ Examples (the same meanings apply in other languages):
 - Review the latest commit -> {"action":"review","review":{"type":"commit","commit":"HEAD"}}. Equivalent slash command: /review --commit HEAD.
 - Review the commit before the latest one -> {"action":"review","review":{"type":"commit","commit":"HEAD~1"}}.
 - Review the latest commit on feature -> {"action":"review","review":{"type":"commit","commit":"feature"}}.
+- Read desk_example.py next and tell me whether it checks the result -> {"action":"scan","scan":{"paths":["desk_example.py"]}}. Equivalent slash command: /scan --path desk_example.py.
 `
 
 func buildUserPrompt(text string, st *State) string {

@@ -80,3 +80,13 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- follow-up asks to read a committed file
+input: 刚才扫描完 crates.py，接着读一下 desk_example.py，看看它有没有检查结果
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
+-- follow-up asks to read a committed file in English
+input: Read desk_example.py next and tell me whether it checks the result.
+reply: {"action":"scan","scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
