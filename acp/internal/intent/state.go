@@ -17,10 +17,24 @@ type Pending struct {
 	Missing    []string
 }
 
-// State holds at most one pending clarification.
+// Recent records the last completed review or scan of the session. It is
+// follow-up context for the parsing model, never slot filler: a new request
+// must still name its own target.
+type Recent struct {
+	Action     string // "review" or "scan"
+	ReviewType string // workspace | range | commit, when Action is review
+	From       string
+	To         string
+	Commit     string
+	Paths      []string
+}
+
+// State holds at most one pending clarification plus the last completed
+// command as follow-up context.
 type State struct {
 	mu      sync.Mutex
 	pending *Pending
+	recent  *Recent
 }
 
 // NewState returns an empty clarification state.
@@ -45,6 +59,25 @@ func (s *State) setPending(p *Pending) {
 	s.pending = clonePending(p)
 }
 
+// Recent returns a deep copy of the last completed review or scan, or nil.
+func (s *State) Recent() *Recent {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneRecent(s.recent)
+}
+
+func (s *State) setRecent(r *Recent) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recent = cloneRecent(r)
+}
+
 // Clear drops the clarification when a command ends or is replaced.
 func (s *State) Clear() {
 	if s == nil {
@@ -63,5 +96,14 @@ func clonePending(p *Pending) *Pending {
 	c.Paths = append([]string(nil), p.Paths...)
 	c.Extra = append([]string(nil), p.Extra...)
 	c.Missing = append([]string(nil), p.Missing...)
+	return &c
+}
+
+func cloneRecent(r *Recent) *Recent {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	c.Paths = append([]string(nil), r.Paths...)
 	return &c
 }

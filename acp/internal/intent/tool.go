@@ -107,6 +107,8 @@ Rules:
 - Write user-facing question, reason, and hint in the language of the current user request. Honor an explicit request for a different response language. For mixed-language requests, use the language of the surrounding prose, not code, paths, or CLI flags. Do not default to English because these instructions or previous pending slots are in English.
 - Keep schema keys, action values, missing slot names, CLI commands, flags, refs, and paths unchanged. Response language changes presentation only, never the parsed operation or arguments.
 - Greetings and unrelated conversation are out of scope: give a brief, friendly reason and a useful /review or /scan hint in the user's language; do not start a review or switch to general chat.
+- A question about what code does, why a result happened, or what a previous review or scan found is out of scope too: reject it with a hint (run /review again on new changes, /review --commit <ref> for already committed code, or /scan for rule checks). Do not start a review or scan to answer a question.
+- Mentioning file names alone is not a review or scan request. Start a review only when the user asks to review or check changes, a commit, or a range. A workspace review covers only the current change set (staged, unstaged, untracked); files that are already committed are invisible to it and need --commit or --from/--to.
 - Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed.
 - If user-facing guidance includes a slash command, use /review --commit <ref> for one commit, /review --from <ref> --to <ref> for a range, or /review for workspace changes. There is no /review commit subcommand.
 - review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
@@ -136,6 +138,13 @@ func buildUserPrompt(text string, st *State) string {
 				b.WriteString("\n\nUnfinished request from the previous turn. These slots are already known:\n")
 				b.Write(encoded)
 				b.WriteString("\nMerge the new request into these slots and submit the completed intent.")
+			}
+		}
+		if rec := st.Recent(); rec != nil {
+			if encoded, err := json.Marshal(rec); err == nil {
+				b.WriteString("\n\nPreviously completed in this session (context only; do not reuse its slots):\n")
+				b.Write(encoded)
+				b.WriteString("\nA follow-up that asks about this result or about what the code does is out of scope: reject it with a /review or /scan hint. Start a new review or scan only when the user explicitly asks for one.")
 			}
 		}
 	}

@@ -543,3 +543,57 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+// The reported failure: a follow-up question about already committed files was
+// parsed as a workspace review, which selected zero items and answered
+// "Review skipped". The model request must carry the last completed command
+// plus rules that route questions away from reviews, so the model can reject
+// the follow-up instead of launching a review that cannot see committed files.
+func TestNaturalFollowUpCarriesRecentContext(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, `{"action":"reject","reason":"questions about what code does are out of scope","hint":"Run /review --commit HEAD again, or /scan for rule checks."}`)}
+	p := newTestParser(llm, nil)
+	st := NewState()
+	st.setRecent(&Recent{Action: "review", ReviewType: "commit", Commit: "HEAD"})
+	r, err := p.Parse(context.Background(), "does desk_example.py check the result at 5, or does it try a reading of 8", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	requireReject(t, r)
+
+	req := llm.lastReq
+	if !strings.Contains(req.User, `"Commit":"HEAD"`) {
+		t.Fatalf("user prompt missing recent record: %q", req.User)
+	}
+	if !strings.Contains(req.User, "Previously completed") {
+		t.Fatalf("user prompt missing recent explanation: %q", req.User)
+	}
+	if !strings.Contains(req.User, "do not reuse its slots") {
+		t.Fatalf("user prompt missing recent non-reuse rule: %q", req.User)
+	}
+	for _, required := range []string{
+		"what a previous review or scan found",
+		"Mentioning file names alone",
+		"need --commit or --from/--to",
+	} {
+		if !strings.Contains(req.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+}
+
+// A completed natural-language review must land in Recent the same way a
+// slash-command review does, because both share finalizeReview.
+func TestNaturalCompletionRecordsRecent(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, workspaceCallJSON)}
+	p := newTestParser(llm, nil)
+	st := NewState()
+	r, err := p.Parse(context.Background(), "review my changes", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	requireIntent(t, r)
+	rec := st.Recent()
+	if rec == nil || rec.Action != "review" || rec.ReviewType != "workspace" || rec.From != "" || rec.To != "" || rec.Commit != "" {
+		t.Fatalf("workspace review not recorded as recent: %+v", rec)
+	}
+}

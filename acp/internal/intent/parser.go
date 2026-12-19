@@ -191,6 +191,13 @@ func (p *Parser) finalizeReview(ctx context.Context, st *State, s *pendingSlots)
 		return ClarifyResult("I could not resolve that ref: "+err.Error()+" Please check the branch or commit name.", "ref"), nil
 	}
 	p.clearPending(st)
+	st.setRecent(&Recent{
+		Action:     actionReview,
+		ReviewType: string(ri.Type),
+		From:       ri.From,
+		To:         ri.To,
+		Commit:     ri.Commit,
+	})
 	return IntentResult(ri, nil), nil
 }
 
@@ -201,6 +208,7 @@ func (p *Parser) finalizeScan(ctx context.Context, st *State, s *pendingSlots) (
 		return RejectResult(err.Error(), "Use /scan with relative paths inside the scan root."), nil
 	}
 	p.clearPending(st)
+	st.setRecent(&Recent{Action: actionScan, Paths: append([]string(nil), s.paths...)})
 	return IntentResult(nil, si), nil
 }
 
