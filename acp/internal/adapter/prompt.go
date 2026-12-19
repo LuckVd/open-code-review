@@ -6,6 +6,7 @@ package adapter
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -85,6 +86,7 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
 	if o.Result != nil {
+		s.state.SetLastRun(lastRunFrom(r, o.Result, root, s.cwd))
 		text := presentation.FormatResult(o.Result, root)
 		if o.Err != nil {
 			text += "\nOCR failed: " + o.Err.Error()
@@ -112,6 +114,130 @@ func (a *Agent) sendRejection(ctx context.Context, id acp.SessionId, text string
 		response.Meta = map[string]any{"ocr": map[string]any{"kind": "rejected"}}
 	}
 	return response, err
+}
+
+// lastRunFrom condenses a completed run into the follow-up context the intent
+// parser keeps for the next prompt: operation and target from the parsed
+// intent, covered files from the scan target, result comments, and review
+// coverage. root is the run's result root (see workspace.ResultRoot) and cwd
+// is the session directory the next scan will run in. A nil result means
+// nothing ran and nothing is recorded.
+func lastRunFrom(r intent.Result, o *orchestrator.Result, root, cwd string) *intent.LastRun {
+	run := &intent.LastRun{}
+	switch {
+	case r.Review != nil:
+		run.Operation = "review"
+		run.Target = reviewRunTarget(r.Review)
+	case r.Scan != nil:
+		run.Operation = "scan"
+		run.Target = scanRunTarget(r.Scan)
+	default:
+		return nil
+	}
+	run.Paths = runCoveredPaths(r, o, root, cwd)
+	return run
+}
+
+func reviewRunTarget(rv *contract.ReviewIntent) string {
+	switch rv.Type {
+	case contract.ReviewTypeCommit:
+		return "commit " + rv.Commit
+	case contract.ReviewTypeRange:
+		return rv.From + ".." + rv.To
+	default:
+		return "workspace changes"
+	}
+}
+
+func scanRunTarget(sc *contract.ScanIntent) string {
+	if len(sc.Paths) == 0 {
+		return "the whole scan root"
+	}
+	return strings.Join(sc.Paths, ", ")
+}
+
+// runCoveredPaths collects the files a completed run touched so the next
+// prompt can map "that file" back to a scan target. The parsed scan target
+// seeds the list: a clean scan has no comments but still covered its paths.
+// Result comments and review coverage name what the user saw and come next.
+//
+// Result paths are relative to the run's result root — the Git root for a
+// review, the session cwd for a scan — while the follow-up scan runs in the
+// session cwd. Every path is therefore resolved against the result root and
+// re-expressed relative to the session cwd; entries outside the session cwd
+// are dropped because a scan started from the session cannot reach them.
+// Deduplication and the cap run after normalization so a workspace-wide
+// review cannot flood the next parsing prompt.
+func runCoveredPaths(r intent.Result, o *orchestrator.Result, root, cwd string) []string {
+	base := sessionBase(cwd)
+	var paths []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		rel, ok := relativeToSession(p, root, base)
+		if !ok || seen[rel] {
+			return
+		}
+		seen[rel] = true
+		paths = append(paths, rel)
+	}
+	if sc := r.Scan; sc != nil {
+		for _, p := range sc.Paths {
+			add(p)
+		}
+	}
+	if o.Review != nil {
+		for _, c := range o.Review.Comments {
+			add(c.Path)
+		}
+		if m := o.Review.Manifest; m != nil && m.Coverage != nil {
+			for _, item := range m.Coverage.Selected {
+				add(item.Path)
+			}
+		}
+	}
+	if o.Scan != nil {
+		for _, c := range o.Scan.Comments {
+			add(c.Path)
+		}
+	}
+	const maxRunPaths = 20
+	if len(paths) > maxRunPaths {
+		paths = paths[:maxRunPaths]
+	}
+	return paths
+}
+
+// sessionBase canonicalizes the session cwd so containment checks work even
+// when the client handed us a path through a symlink; result roots are
+// already canonical (workspace.ResultRoot evals symlinks).
+func sessionBase(cwd string) string {
+	base := filepath.Clean(cwd)
+	if canonical, err := filepath.EvalSymlinks(base); err == nil {
+		return canonical
+	}
+	return base
+}
+
+// relativeToSession resolves p against the run's result root and re-expresses
+// it relative to the session cwd. It reports false for empty paths and for
+// paths the session cwd cannot address, because a /scan hint or scan path for
+// those would not execute from the session.
+func relativeToSession(p, root, base string) (string, bool) {
+	if p == "" {
+		return "", false
+	}
+	abs := p
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(root, p)
+	}
+	rel, err := filepath.Rel(base, filepath.Clean(abs))
+	if err != nil {
+		return "", false
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
 }
 
 func (a *Agent) sendTerminal(ctx context.Context, id acp.SessionId, text string, reason acp.StopReason) (acp.PromptResponse, error) {

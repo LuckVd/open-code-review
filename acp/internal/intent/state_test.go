@@ -52,6 +52,49 @@ func TestStateNilReceiver(t *testing.T) {
 	st.setPending(nil)
 }
 
+func TestLastRunLifecycle(t *testing.T) {
+	st := NewState()
+	if st.LastRun() != nil {
+		t.Fatal("new state should have no last run")
+	}
+	st.SetLastRun(&LastRun{Operation: "scan", Target: "dupes.py", Paths: []string{"dupes.py"}})
+	got := st.LastRun()
+	if got.Operation != "scan" || got.Target != "dupes.py" || len(got.Paths) != 1 {
+		t.Fatalf("last run = %+v", got)
+	}
+	// LastRun must be a copy: mutating it cannot change stored state.
+	got.Paths[0] = "other"
+	if again := st.LastRun(); again.Paths[0] != "dupes.py" {
+		t.Fatalf("stored last run was mutated through its copy: %+v", again)
+	}
+	// Clear drops pending clarifications but keeps session history.
+	st.setPending(&Pending{Action: "scan"})
+	st.Clear()
+	if st.Pending() != nil {
+		t.Fatal("Clear did not drop the pending clarification")
+	}
+	if st.LastRun() == nil {
+		t.Fatal("Clear dropped the last completed run")
+	}
+	// A new completed run replaces the previous one.
+	st.SetLastRun(&LastRun{Operation: "review", Target: "workspace changes"})
+	if got := st.LastRun(); got.Operation != "review" || got.Paths != nil {
+		t.Fatalf("replacement = %+v", got)
+	}
+	st.SetLastRun(nil)
+	if st.LastRun() != nil {
+		t.Fatal("SetLastRun(nil) did not clear the record")
+	}
+}
+
+func TestLastRunNilReceiver(t *testing.T) {
+	var st *State
+	if st.LastRun() != nil {
+		t.Fatal("nil state LastRun should be nil")
+	}
+	st.SetLastRun(&LastRun{Operation: "scan"})
+}
+
 func TestNewCommandReplacesPending(t *testing.T) {
 	p := newTestParser(&fakeLLM{}, nil)
 	st := NewState()

@@ -542,4 +542,31 @@ func TestNaturalRequestShape(t *testing.T) {
 	if !strings.Contains(req.User, "Unfinished request") {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
+	if strings.Contains(req.User, "Previous completed run") {
+		t.Fatalf("state without a run must not claim one: %q", req.User)
+	}
+}
+
+func TestNaturalPromptIncludesLastRun(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, `{"action":"reject","reason":"questions about scanned files are out of scope","hint":"Send /scan dupes.py to run it again."}`)}
+	p := newTestParser(llm, nil)
+	st := NewState()
+	st.SetLastRun(&LastRun{Operation: "scan", Target: "dupes.py", Paths: []string{"dupes.py"}})
+	r, err := p.Parse(context.Background(), "what does that file check?", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if requireReject(t, r).Hint == "" {
+		t.Fatal("reject result has no hint")
+	}
+	req := llm.lastReq
+	if !strings.Contains(req.System, "previous completed run") {
+		t.Fatalf("system prompt missing last-run rules: %q", req.System)
+	}
+	if !strings.Contains(req.User, "Previous completed run of this session") {
+		t.Fatalf("user prompt missing last-run context: %q", req.User)
+	}
+	if !strings.Contains(req.User, `"Operation":"scan"`) || !strings.Contains(req.User, "dupes.py") {
+		t.Fatalf("user prompt missing run summary: %q", req.User)
+	}
 }

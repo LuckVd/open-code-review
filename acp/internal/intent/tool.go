@@ -119,6 +119,9 @@ Rules:
 - If a required value is missing or ambiguous, use "clarify" with a specific question and list the missing slot names.
 - If the request is out of scope (auto-fixing code, general questions, staging only, or anything the CLI cannot do), use "reject" with a short reason and an actionable hint.
 - The CLI cannot review only the staged area. Reject that with a hint to use /review or git add first.
+- The prompt may include a summary of the previous completed run of this session. When the user does not name another file, phrases such as "that file", "the same file", or "it" refer to the files listed there.
+- A follow-up that only asks a question about the previous run or its files (for example "what does that file check?") is out of scope: the CLI runs reviews and scans, it cannot answer content questions. Reject with a short reason naming the referenced file and a hint to send /scan <path> to run it again; do not start a review or scan.
+- A follow-up that asks to look at the same files again maps to scan with those files as paths. Without a named target, do not fall back to a whole-workspace review.
 
 Examples (the same meanings apply in other languages):
 - Review the latest commit -> {"action":"review","review":{"type":"commit","commit":"HEAD"}}. Equivalent slash command: /review --commit HEAD.
@@ -131,6 +134,12 @@ func buildUserPrompt(text string, st *State) string {
 	b.WriteString("User request:\n")
 	b.WriteString(text)
 	if st != nil {
+		if run := st.LastRun(); run != nil {
+			if encoded, err := json.Marshal(run); err == nil {
+				b.WriteString("\n\nPrevious completed run of this session:\n")
+				b.Write(encoded)
+			}
+		}
 		if pend := st.Pending(); pend != nil {
 			if encoded, err := json.Marshal(pend); err == nil {
 				b.WriteString("\n\nUnfinished request from the previous turn. These slots are already known:\n")
