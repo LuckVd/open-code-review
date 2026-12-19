@@ -63,7 +63,7 @@ func (p *Parser) parseNatural(ctx context.Context, text string, st *State) (Resu
 			"Try again, or use /review or /scan."), nil
 	}
 
-	return p.applyRaw(ctx, st, &raw)
+	return p.applyRaw(ctx, st, &raw, text)
 }
 
 func ensureEOF(dec *json.Decoder) error {
@@ -78,7 +78,7 @@ func ensureEOF(dec *json.Decoder) error {
 	return err
 }
 
-func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent) (Result, error) {
+func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent, userText string) (Result, error) {
 	switch raw.Action {
 	case actionReview:
 		if raw.Review == nil {
@@ -111,6 +111,7 @@ func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent) (Resul
 			return RejectResult("the LLM returned clarify without a question",
 				"Try again, or use /review or /scan."), nil
 		}
+		p.alignLanguage(ctx, userText, raw)
 		if raw.Review != nil || raw.Scan != nil {
 			var partial *pendingSlots
 			if raw.Review != nil {
@@ -130,6 +131,7 @@ func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent) (Resul
 			return RejectResult("the LLM returned reject without a reason",
 				"Try again, or use /review or /scan."), nil
 		}
+		p.alignLanguage(ctx, userText, raw)
 		p.clearPending(st)
 		return RejectResult(raw.Reason, raw.Hint), nil
 
