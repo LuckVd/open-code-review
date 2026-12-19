@@ -86,6 +86,9 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 	}
 	if o.Result != nil {
 		text := presentation.FormatResult(o.Result, root)
+		if hint := workspaceSkipHint(r, o.Result); hint != "" {
+			text += "\n\n" + hint
+		}
 		if o.Err != nil {
 			text += "\nOCR failed: " + o.Err.Error()
 		}
@@ -102,6 +105,21 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		return acp.PromptResponse{}, o.Err
 	}
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+// workspaceSkipHint explains a skipped workspace review. A follow-up question
+// can parse as a workspace review and then skip — on a clean tree, when no
+// supported files changed, or when filtering leaves nothing selectable — so
+// the bare skip outcome must point at the ways to target committed work
+// instead of ending without guidance.
+func workspaceSkipHint(r intent.Result, res *orchestrator.Result) string {
+	if r.Review == nil || r.Review.Type != contract.ReviewTypeWorkspace {
+		return ""
+	}
+	if res == nil || res.Review == nil || res.Review.Status != contract.StatusSkipped {
+		return ""
+	}
+	return "There were no reviewable items in the current change set. Use /review --commit <ref> to review a specific commit, or /scan --path <paths> to review named files as a whole."
 }
 
 // Application-level rejections are completed guidance, not model refusals.

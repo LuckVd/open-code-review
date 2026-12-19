@@ -119,11 +119,13 @@ Rules:
 - If a required value is missing or ambiguous, use "clarify" with a specific question and list the missing slot names.
 - If the request is out of scope (auto-fixing code, general questions, staging only, or anything the CLI cannot do), use "reject" with a short reason and an actionable hint.
 - The CLI cannot review only the staged area. Reject that with a hint to use /review or git add first.
+- A question about what code does, or a request to read a file and explain it (including a follow-up about files an earlier review mentioned), is out of scope even when it names real files: the CLI reviews changes and cannot answer questions. Reject it with a hint to use /scan --path <paths> for whole-file reviews of the named files, or /review --commit <ref> for the commit that changed them. Never submit a workspace review for such a request.
 
 Examples (the same meanings apply in other languages):
 - Review the latest commit -> {"action":"review","review":{"type":"commit","commit":"HEAD"}}. Equivalent slash command: /review --commit HEAD.
 - Review the commit before the latest one -> {"action":"review","review":{"type":"commit","commit":"HEAD~1"}}.
 - Review the latest commit on feature -> {"action":"review","review":{"type":"commit","commit":"feature"}}.
+- "Read desk_example.py and tell me whether it checks the eight-token result" -> {"action":"reject","reason":"the CLI cannot answer questions about file contents","hint":"Use /scan --path desk_example.py for a whole-file review, or /review --commit <ref> for the commit that changed it."}. A question never becomes a workspace review.
 `
 
 func buildUserPrompt(text string, st *State) string {

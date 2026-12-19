@@ -85,6 +85,33 @@ func TestNaturalLatestCommitInstructionsAndValidation(t *testing.T) {
 	}
 }
 
+// A follow-up question about committed files must not become a workspace
+// review: on a clean tree that turns into a bare "no items were selected"
+// answer. The instructions must route questions to an actionable rejection
+// instead, and the deterministic layer must pass that rejection through.
+func TestNaturalFileQuestionInstructions(t *testing.T) {
+	input := "Read the committed desk_example.py and tell me whether it checks the eight-token result"
+	llm := &fakeLLM{call: intentCall(t, `{"action":"reject","reason":"the CLI cannot answer questions about file contents","hint":"Use /scan --path desk_example.py for a whole-file review, or /review --commit <ref> for the commit that changed it."}`)}
+	result, err := NewParser(llm, &fakeRepo{}).Parse(context.Background(), input, NewState())
+	if err != nil || llm.calls != 1 {
+		t.Fatalf("parse = %+v, %v; calls=%d", result, err, llm.calls)
+	}
+	for _, required := range []string{
+		"cannot answer questions",
+		"/scan --path <paths>",
+		"/review --commit <ref>",
+		"Never submit a workspace review",
+		"A question never becomes a workspace review",
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	if result.Kind != KindReject || result.Reject == nil || result.Reject.Reason == "" || result.Reject.Hint == "" {
+		t.Fatalf("file question rejection lost: %+v", result)
+	}
+}
+
 func TestNaturalIntents(t *testing.T) {
 	tests := []struct {
 		name  string

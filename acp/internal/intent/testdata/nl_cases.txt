@@ -82,3 +82,8 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- reject question about committed file
+input: 读一下已提交的 desk_example.py，告诉我它检查的是八个 token 的结果还是正好十个
+reply: {"action":"reject","reason":"the CLI cannot answer questions about file contents","hint":"Use /scan --path desk_example.py for a whole-file review, or /review --commit <ref> for the commit that changed it."}
+kind: reject
