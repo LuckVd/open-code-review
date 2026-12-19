@@ -47,7 +47,7 @@ func (a *Agent) Cancel(_ context.Context, p acp.CancelNotification) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if s := a.sessions[p.SessionId]; s != nil {
-		s.state.Clear()
+		s.state.ClearPending()
 		if s.cancel != nil {
 			s.cancel()
 		}
@@ -141,7 +141,7 @@ func (a *Agent) endTurn(ctx context.Context, id acp.SessionId, s *session) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if ctx.Err() != nil {
-		s.state.Clear()
+		s.state.ClearPending()
 	}
 	s.cancel()
 	s.busy = false

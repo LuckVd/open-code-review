@@ -17,10 +17,25 @@ type Pending struct {
 	Missing    []string
 }
 
-// State holds at most one pending clarification.
+// Last records the most recently completed run of a session: the operation it
+// ran and the files it reported findings on. A follow-up prompt needs this
+// context to stay on the files the previous run already covered; it is a
+// single record, not a conversation history.
+type Last struct {
+	Action     string   `json:"action"`                // "scan" or "review"
+	ReviewType string   `json:"review_type,omitempty"` // workspace | range | commit, when Action is review
+	From       string   `json:"from,omitempty"`
+	To         string   `json:"to,omitempty"`
+	Commit     string   `json:"commit,omitempty"`
+	Paths      []string `json:"paths,omitempty"`    // scan scope; empty means the whole scan root
+	Findings   []string `json:"findings,omitempty"` // files with findings, deduplicated and capped
+}
+
+// State holds at most one pending clarification and the last completed run.
 type State struct {
 	mu      sync.Mutex
 	pending *Pending
+	last    *Last
 }
 
 // NewState returns an empty clarification state.
@@ -45,7 +60,40 @@ func (s *State) setPending(p *Pending) {
 	s.pending = clonePending(p)
 }
 
-// Clear drops the clarification when a command ends or is replaced.
+// Last returns a deep copy of the last completed run, or nil.
+func (s *State) Last() *Last {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneLast(s.last)
+}
+
+// SetLast records the completed run of the current turn. A nil argument drops
+// the record.
+func (s *State) SetLast(l *Last) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.last = cloneLast(l)
+}
+
+// ClearPending drops the clarification when a command ends or is replaced.
+// The last completed run is session history and survives.
+func (s *State) ClearPending() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = nil
+}
+
+// Clear drops all session state: the clarification and the last completed
+// run. Only session teardown uses this.
 func (s *State) Clear() {
 	if s == nil {
 		return
@@ -53,6 +101,7 @@ func (s *State) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = nil
+	s.last = nil
 }
 
 func clonePending(p *Pending) *Pending {
@@ -63,5 +112,15 @@ func clonePending(p *Pending) *Pending {
 	c.Paths = append([]string(nil), p.Paths...)
 	c.Extra = append([]string(nil), p.Extra...)
 	c.Missing = append([]string(nil), p.Missing...)
+	return &c
+}
+
+func cloneLast(l *Last) *Last {
+	if l == nil {
+		return nil
+	}
+	c := *l
+	c.Paths = append([]string(nil), l.Paths...)
+	c.Findings = append([]string(nil), l.Findings...)
 	return &c
 }

@@ -87,3 +87,44 @@ func TestRejectClearsPending(t *testing.T) {
 		t.Fatalf("reject did not clear pending: %+v", st.Pending())
 	}
 }
+
+func TestLastRunLifecycle(t *testing.T) {
+	st := NewState()
+	if st.Last() != nil {
+		t.Fatal("new state should have no last completed run")
+	}
+
+	st.SetLast(&Last{Action: "scan", Paths: []string{"desk_example.py"}, Findings: []string{"pricing.go"}})
+	got := st.Last()
+	if got.Action != "scan" || got.Paths[0] != "desk_example.py" || got.Findings[0] != "pricing.go" {
+		t.Fatalf("last = %+v", got)
+	}
+
+	// Last must be a copy: mutating it cannot change stored state.
+	got.Paths[0] = "other"
+	if again := st.Last(); again.Paths[0] != "desk_example.py" {
+		t.Fatalf("stored last was mutated through its copy: %+v", again)
+	}
+
+	// A new pending clarification and dropping it both keep the history.
+	st.setPending(&Pending{Action: "review"})
+	st.ClearPending()
+	if st.Pending() != nil || st.Last() == nil {
+		t.Fatalf("ClearPending lost session history: pending=%+v last=%+v", st.Pending(), st.Last())
+	}
+
+	// Clear drops everything: session teardown.
+	st.Clear()
+	if st.Pending() != nil || st.Last() != nil {
+		t.Fatalf("Clear did not drop session state: pending=%+v last=%+v", st.Pending(), st.Last())
+	}
+}
+
+func TestLastRunNilReceiver(t *testing.T) {
+	var st *State
+	if st.Last() != nil {
+		t.Fatal("nil state Last should be nil")
+	}
+	st.SetLast(&Last{Action: "scan"})
+	st.SetLast(nil)
+}

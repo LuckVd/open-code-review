@@ -5,6 +5,7 @@ package intent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,25 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 func TestBuildUserPromptWithoutState(t *testing.T) {
 	if got := buildUserPrompt("hello", nil); got != "User request:\nhello" {
 		t.Fatalf("prompt = %q", got)
+	}
+}
+
+func TestBuildUserPromptIncludesLastRun(t *testing.T) {
+	st := NewState()
+	st.SetLast(&Last{Action: "scan", Findings: []string{"desk_example.py"}})
+	got := buildUserPrompt("does the example check one frame?", st)
+	for _, want := range []string{"does the example check one frame?", "Previous completed run", "desk_example.py", "repeat that operation"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prompt missing %q: %q", want, got)
+		}
+	}
+	// A pending clarification keeps the previous-run context too: answering
+	// the clarify must not lose what the session already ran.
+	st.setPending(&Pending{Action: "review", From: "main", Missing: []string{"to"}})
+	got = buildUserPrompt("feature", st)
+	for _, want := range []string{"Unfinished request", "Merge the new request", "Previous completed run", "repeat that operation"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prompt with pending missing %q: %q", want, got)
+		}
 	}
 }

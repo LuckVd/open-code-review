@@ -141,7 +141,7 @@ func (p *Parser) storePending(st *State, s *pendingSlots, missing []string) {
 }
 
 func (p *Parser) clearPending(st *State) {
-	st.Clear()
+	st.ClearPending()
 }
 
 // finalizeReview validates slots, builds argv, checks refs, and updates state.

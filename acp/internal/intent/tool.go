@@ -116,6 +116,7 @@ Rules:
 - The commit before the latest one is HEAD~1. If the user names a branch or another ref, preserve that target instead of substituting HEAD. Preserve ref punctuation such as ~ and ^. The adapter validates whether refs exist; do not invent hashes or fetch remote refs.
 - "Review a commit" without a ref or a clear relative target still requires clarification. Do not infer HEAD for an unspecified commit, author, or remote target.
 - scan: scan source files. "paths" are relative to the scan root; an empty list means the whole root.
+- The user prompt may include the previous completed run of this session. If the request continues that run (asks about its findings or files, or whether that code handles a case), repeat that operation instead of switching targets: scan the same scope again, narrowing paths to the files of that run the request names; for a review, keep the same review target. A request that is about the current uncommitted changes reviews the workspace even when a previous run exists; review workspace in no other case.
 - If a required value is missing or ambiguous, use "clarify" with a specific question and list the missing slot names.
 - If the request is out of scope (auto-fixing code, general questions, staging only, or anything the CLI cannot do), use "reject" with a short reason and an actionable hint.
 - The CLI cannot review only the staged area. Reject that with a hint to use /review or git add first.
@@ -136,6 +137,15 @@ func buildUserPrompt(text string, st *State) string {
 				b.WriteString("\n\nUnfinished request from the previous turn. These slots are already known:\n")
 				b.Write(encoded)
 				b.WriteString("\nMerge the new request into these slots and submit the completed intent.")
+			}
+		}
+		// Keep the previous-run context even while a clarification is pending:
+		// answering the clarify must not lose what the session already ran.
+		if last := st.Last(); last != nil {
+			if encoded, err := json.Marshal(last); err == nil {
+				b.WriteString("\n\nPrevious completed run in this session:\n")
+				b.Write(encoded)
+				b.WriteString("\nIf the request continues or asks about this run, repeat that operation on the files it covered instead of switching targets.")
 			}
 		}
 	}

@@ -543,3 +543,32 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+// TestNaturalFollowUpAfterScanCarriesContext verifies with a scripted parse
+// decision that the parser prompt carries the previous completed run and that
+// a narrowed repeat-scan decision survives the argv chain. Real-LLM parsing is
+// not exercised here.
+func TestNaturalFollowUpAfterScanCarriesContext(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["desk_example.py"]}}`)}
+	p := newTestParser(llm, nil)
+	st := NewState()
+	st.SetLast(&Last{Action: "scan", Findings: []string{"pricing.go", "desk_example.py"}})
+	r, err := p.Parse(context.Background(), "does the example try calculate(2, 5)?", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+	req := llm.lastReq
+	for _, want := range []string{"does the example try calculate(2, 5)?", "Previous completed run", "desk_example.py", "pricing.go"} {
+		if !strings.Contains(req.User, want) {
+			t.Fatalf("user prompt missing %q: %q", want, req.User)
+		}
+	}
+	// The follow-up parse must not erase the previous-run history.
+	if st.Last() == nil {
+		t.Fatal("parse cleared the previous-run context")
+	}
+}

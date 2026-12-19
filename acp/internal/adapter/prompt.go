@@ -25,11 +25,11 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 	defer a.endTurn(task, p.SessionId, s)
 	text, paths, e := promptContent(s.cwd, p.Prompt)
 	if e != nil {
-		s.state.Clear()
+		s.state.ClearPending()
 		return a.sendRejection(task, p.SessionId, e.Error())
 	}
 	if len(paths) > 0 && strings.TrimSpace(text) == "" {
-		s.state.Clear()
+		s.state.ClearPending()
 		return a.sendTerminal(task, p.SessionId, "Send /scan with these resources to scan the selected files.", acp.StopReasonEndTurn)
 	}
 	r, e := a.parser.WithRepo(intent.GitRepo{Dir: s.cwd}).Parse(task, text, s.state)
@@ -85,6 +85,14 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
 	if o.Result != nil {
+		// Remember what this run covered so a follow-up prompt stays on the
+		// files the scanner or reviewer already opened. Only a completed run
+		// counts as history: a failed outcome can still carry a decoded result
+		// (non-zero exit with parseable stdout), and recording it would both
+		// mislabel it and overwrite the last successful run.
+		if o.Kind == orchestrator.OutcomeCompleted && o.Err == nil {
+			s.state.SetLast(lastRunRecord(r, o.Result))
+		}
 		text := presentation.FormatResult(o.Result, root)
 		if o.Err != nil {
 			text += "\nOCR failed: " + o.Err.Error()
@@ -102,6 +110,53 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		return acp.PromptResponse{}, o.Err
 	}
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+// maxRecordedFindings bounds the follow-up context kept for the next prompt.
+const maxRecordedFindings = 16
+
+// lastRunRecord captures the completed operation so later follow-up prompts
+// can keep targeting the files this session already scanned or reviewed.
+func lastRunRecord(r intent.Result, res *orchestrator.Result) *intent.Last {
+	findings := findingPaths(res)
+	if r.Scan != nil {
+		return &intent.Last{Action: "scan", Paths: append([]string(nil), r.Scan.Paths...), Findings: findings}
+	}
+	if r.Review != nil {
+		return &intent.Last{
+			Action:     "review",
+			ReviewType: string(r.Review.Type),
+			From:       r.Review.From,
+			To:         r.Review.To,
+			Commit:     r.Review.Commit,
+			Findings:   findings,
+		}
+	}
+	return nil
+}
+
+// findingPaths deduplicates the result's finding paths, preserving order.
+func findingPaths(res *orchestrator.Result) []string {
+	var comments []contract.Comment
+	switch {
+	case res.Scan != nil:
+		comments = res.Scan.Comments
+	case res.Review != nil:
+		comments = res.Review.Comments
+	}
+	var paths []string
+	seen := make(map[string]bool, len(comments))
+	for _, c := range comments {
+		if c.Path == "" || seen[c.Path] {
+			continue
+		}
+		seen[c.Path] = true
+		paths = append(paths, c.Path)
+		if len(paths) >= maxRecordedFindings {
+			break
+		}
+	}
+	return paths
 }
 
 // Application-level rejections are completed guidance, not model refusals.
